@@ -44,7 +44,7 @@ git config core.hooksPath .githooks
 
 | Что меняешь | Что сделать |
 |---|---|
-| Добавляешь, удаляешь или переименовываешь скилл в `skills/` | Обновить эталонный список `EXPECTED` в `tests/skills.test.mjs` (по алфавиту). Запустить `npm run gen:skills-list`. Дописать скилл в секцию «Скиллы — основной интерфейс» в `CLAUDE.md`, а если он пользовательский — в списки команд `README.md` и `README_ru.md` |
+| Добавляешь, удаляешь или переименовываешь скилл в `skills/` | Обновить эталонный список `EXPECTED` в `tests/skills.test.mjs` (по алфавиту). Запустить `npm run gen:skills-list`. Дописать скилл в секцию «Скиллы — основной интерфейс» в `CLAUDE.md` и в список раздела «Переопределения встроенных скиллов» там же, а в `SKILL.md` — стандартную строку про `.workspace/skill-overrides.md` (её текст — в `tests/conventions.test.mjs`); если он пользовательский — в списки команд `README.md` и `README_ru.md` |
 | Меняешь frontmatter (`name`, `description`) любого `SKILL.md` | `npm run gen:skills-list`. `name` обязан совпадать с именем каталога |
 | `README.md`, `README_ru.md`, `INTEGRATION.md`, `CONTRIBUTING.md` или любой файл из `demoFiles` | `npm run gen:demo-manifest` — эти файлы закреплены по sha256 |
 | Версия | Только через `node scripts/release.mjs`, не руками в одном файле (см. «Релиз») |

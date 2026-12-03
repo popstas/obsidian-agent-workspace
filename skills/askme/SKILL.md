@@ -7,6 +7,8 @@ description: Use when the user types /askme or asks to be interviewed about the 
 
 Интервью с пользователем по твоему последнему ответу через `AskUserQuestion`.
 
+Переопределения вольта: прочитай раздел `## askme` в `.workspace/skill-overrides.md`, если он есть. Правила оттуда главнее этого файла. Подробности - `obsidian-vault/skill-overrides.md`.
+
 ## Что спрашивать
 
 Перечитай последний ответ и собери из него развилки:

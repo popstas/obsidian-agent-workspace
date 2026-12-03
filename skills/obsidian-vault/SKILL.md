@@ -9,6 +9,8 @@ description: Use when reading, editing, organizing, or adding notes in a private
 
 Приватный рабочий Obsidian vault: активные задачи, дневник работы, заметки, рисёрч и спецификации. Хранилище приватное — в нём могут быть контакты, реквизиты и черновики, не предназначенные для публикации.
 
+Переопределения вольта: прочитай раздел `## obsidian-vault` в `.workspace/skill-overrides.md`, если он есть. Правила оттуда главнее этого файла. Подробности - `obsidian-vault/skill-overrides.md`.
+
 ## When to Use
 
 - Open / edit / create a note in the vault

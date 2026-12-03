@@ -7,6 +7,8 @@ description: Закрыть задачу в `tasks.md` и добавить ит�
 
 Закрываешь задачу в `tasks.md` и фиксируешь результат в дневном логе. Цель — чтобы список задач и журнал дня всегда сходились.
 
+Переопределения вольта: прочитай раздел `## close-task` в `.workspace/skill-overrides.md`, если он есть. Правила оттуда главнее этого файла. Подробности - `obsidian-vault/skill-overrides.md`.
+
 Строка-легенда `tasks_legend` и другие значения, которые в разных vault разные, лежат в `.workspace/vault-config.md`. Конфиг вольта читай по порядку: `.workspace/vault-config.md` → `.claude/vault-config.md` → `.claude/vault-paths.md`. Есть и `.workspace/`, и `.claude/` — бери `.workspace/`, а про старый файл скажи в финале одной строкой. Нашёл только в `.claude/` — в финале одной строкой предложи перенести: `mkdir -p .workspace && git mv .claude/vault-config.md .workspace/` (для старого имени — `mkdir -p .workspace && git mv .claude/vault-paths.md .workspace/vault-config.md`; vault не в git — `mv` вместо `git mv`).
 
 ## Дата

@@ -1,7 +1,7 @@
 // tests/conventions.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join, relative, basename } from 'node:path';
 import { REPO, walk, rootDocs } from '../scripts/lib/repo.mjs';
@@ -306,4 +306,42 @@ test('скиллы читают vault-config из .workspace с запасным
 test('образец конфига лежит в .workspace', () => {
   assert.ok(existsSync(join(REPO, '.workspace', 'vault-config.md')), '.workspace/vault-config.md');
   assert.ok(!existsSync(join(REPO, '.claude', 'vault-config.md')), '.claude/vault-config.md должен переехать');
+});
+
+// Переопределения вольта: встроенный скилл (каталог skills/ базы, кроме
+// одноразового demo-content-delete) читает свой раздел в
+// .workspace/skill-overrides.md. Строка одна на все скиллы — её же ищет агент,
+// когда решает, куда записать просьбу «поменяй, как работает скилл».
+const OVERRIDES_EXEMPT = new Set(['demo-content-delete']);
+const overridesLine = (name) =>
+  `Переопределения вольта: прочитай раздел \`## ${name}\` в \`.workspace/skill-overrides.md\`, если он есть. Правила оттуда главнее этого файла. Подробности - \`obsidian-vault/skill-overrides.md\`.`;
+
+function builtinSkills() {
+  return readdirSync(join(REPO, 'skills'), { withFileTypes: true })
+    .filter((e) => e.isDirectory() && !OVERRIDES_EXEMPT.has(e.name))
+    .map((e) => e.name)
+    .sort();
+}
+
+test('каждый встроенный скилл читает свой раздел overrides', () => {
+  const missing = builtinSkills().filter((name) => {
+    const lines = readFileSync(join(REPO, 'skills', name, 'SKILL.md'), 'utf8').split(/\r?\n/);
+    return !lines.includes(overridesLine(name));
+  });
+  assert.deepEqual(missing, [], 'нет стандартной строки про .workspace/skill-overrides.md');
+});
+
+test('CLAUDE.md перечисляет все встроенные скиллы в правиле overrides', () => {
+  const text = readFileSync(join(REPO, 'CLAUDE.md'), 'utf8');
+  const m = text.match(/^## Переопределения встроенных скиллов\n([\s\S]*?)(?=^## |(?![\s\S]))/m);
+  assert.ok(m, 'в CLAUDE.md нет раздела «## Переопределения встроенных скиллов»');
+  const names = [...m[1].matchAll(/`([^`]+)`/g)].map((x) => x[1]).filter((s) => /^[a-z0-9-]+$/.test(s));
+  assert.deepEqual([...new Set(names)].sort(), builtinSkills());
+});
+
+test('образец skill-overrides без активных правил', () => {
+  const p = join(REPO, '.workspace', 'skill-overrides.md');
+  assert.ok(existsSync(p), '.workspace/skill-overrides.md');
+  const outside = readFileSync(p, 'utf8').replace(/<!--[\s\S]*?-->/g, '');
+  assert.deepEqual(outside.split(/\r?\n/).filter((l) => l.startsWith('## ')), []);
 });
