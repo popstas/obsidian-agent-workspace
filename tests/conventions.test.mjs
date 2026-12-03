@@ -333,7 +333,7 @@ test('каждый встроенный скилл читает свой раз�
 
 test('CLAUDE.md перечисляет все встроенные скиллы в правиле overrides', () => {
   const text = readFileSync(join(REPO, 'CLAUDE.md'), 'utf8');
-  const m = text.match(/^## Переопределения встроенных скиллов\n([\s\S]*?)(?=^## |(?![\s\S]))/m);
+  const m = text.match(/^## Переопределения встроенных скиллов\r?\n([\s\S]*?)(?=^## |(?![\s\S]))/m);
   assert.ok(m, 'в CLAUDE.md нет раздела «## Переопределения встроенных скиллов»');
   const names = [...m[1].matchAll(/`([^`]+)`/g)].map((x) => x[1]).filter((s) => /^[a-z0-9-]+$/.test(s));
   assert.deepEqual([...new Set(names)].sort(), builtinSkills());
