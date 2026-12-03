@@ -28,6 +28,14 @@
 
 Если запрос отображается на скилл — вызывай скилл, а не правь файлы напрямую.
 
+## Переопределения встроенных скиллов
+
+Просят изменить поведение встроенного скилла («поменяй, как работает weekly-report», «в этом vault делай иначе») — по умолчанию пиши правило в `.workspace/skill-overrides.md`, раздел `## <скилл>`; файла или раздела нет — создай. Сам `SKILL.md` правь, только если пользователь прямо просит изменить скилл в базе. Порядок: решение в разговоре > override > `SKILL.md`.
+
+Встроенные скиллы: `askme`, `close-task`, `decompose`, `first-task-do`, `learn`, `list-tasks`, `monthly-review`, `new-task`, `obsidian-vault`, `snoozed-review`, `snoozed-task`, `sync-conflicts`, `task-prepare`, `vault-connect`, `weekly-report`, `weekly-review`, `worklog`.
+
+Подробности — `skills/obsidian-vault/skill-overrides.md`.
+
 ## Автоматизация
 
 - `.claude/gen-tasks-json.cjs` — пересобирает `files/tasks.json` (счётчики задач) из `tasks.md`. Запускается на старте сессии и хуком `PostToolUse` (`.claude/hooks/tasks-changed.mjs`) после правок `tasks.md`. `files/tasks.json` в `.gitignore`; считаются только чекбоксы нулевого отступа.

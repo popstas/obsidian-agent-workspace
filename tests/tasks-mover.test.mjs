@@ -20,7 +20,11 @@ function loadPlugin() {
   return module.exports;
 }
 
-const { parseSessionLine, parseSessionText } = loadPlugin();
+const plugin = loadPlugin();
+const { parseSessionLine, parseSessionText, isReportFile, moveTaskMode } = plugin;
+// результат из песочницы vm — объекты другого realm; deepStrictEqual сверяет
+// прототипы, поэтому переводим в обычный JSON
+const copyToMain = (lines, i) => JSON.parse(JSON.stringify(plugin.copyToMain(lines, i)));
 
 test('tasks-mover: строка «- Сессия <имя>» распознаётся, имя — первый токен', () => {
   const cases = [
@@ -58,4 +62,111 @@ test('tasks-mover: текст пункта в режиме чтения', () => 
   assert.equal(s.name, 'pf-inbox-head');
   assert.equal('Сессия pf-inbox-head (заголовок)'.slice(s.from, s.to), 'pf-inbox-head');
   assert.equal(parseSessionText('Сессии нет'), null);
+});
+
+// ---- копирование пункта в «## Главное» -------------------------------------
+
+test('tasks-mover: isReportFile — недельный и месячный отчёт да, прочее нет', () => {
+  assert.equal(isReportFile('Log/Reports/2026-12-02.md', 'Log/Reports'), true);
+  assert.equal(isReportFile('Log/Reports/2026-12.md', 'Log/Reports/'), true);
+  assert.equal(isReportFile('Log/Reports/2026-12.md', '/Log/Reports/'), true);
+  assert.equal(isReportFile('Log/Reports/notes.md', 'Log/Reports'), false);
+  assert.equal(isReportFile('Log/Reports/2026/2026-12-02.md', 'Log/Reports'), true); // отчёты по годам
+  assert.equal(isReportFile('Log/2026/12/2026-12-02.md', 'Log/Reports'), false);
+  assert.equal(isReportFile('Log/ReportsOld/2026-12-02.md', 'Log/Reports'), false);
+  assert.equal(isReportFile('tasks.md', 'Log/Reports'), false);
+});
+
+test('tasks-mover: файлы задач по-прежнему идут в перенос, отчёт — в копирование', () => {
+  const f = path => ({ path, name: path.split('/').pop() });
+  for (const name of ['tasks.md', 'projects.md', 'tasks-future.md', 'tasks-snoozed.md', 'tasks-recurring.md', 'ideas.md']) {
+    assert.equal(moveTaskMode(f(name), 'Log/Reports'), 'move', name);
+    assert.equal(moveTaskMode(f(name), ''), 'move', `${name}, пустая папка отчётов`);
+  }
+  assert.equal(moveTaskMode(f('Log/Reports/2026-12-02.md'), 'Log/Reports'), 'report');
+  assert.equal(moveTaskMode(f('Log/Reports/2026-12.md'), 'Log/Reports'), 'report');
+  assert.equal(moveTaskMode(f('Log/2026/12/2026-12-02.md'), 'Log/Reports'), null);
+  assert.equal(moveTaskMode(f('Notes/x.md'), 'Log/Reports'), null);
+  assert.equal(moveTaskMode(null, 'Log/Reports'), null);
+});
+
+const REPORT = [
+  '# Еженедельный отчёт 2026-12-02', // 0
+  '',                                // 1
+  '<!-- weekly-report:start -->',    // 2
+  '## Главное',                      // 3
+  '- A',                             // 4
+  '',                                // 5
+  '## Сделал',                       // 6
+  '',                                // 7
+  '#### X',                          // 8
+  '- B',                             // 9
+  '\t- детали B',                    // 10
+  '- [x] C',                         // 11
+  '1. D',                            // 12
+  '- A  ',                           // 13
+  '<!-- weekly-report:end -->',      // 14
+];
+
+test('tasks-mover: copyToMain — пункт добавляется в конец Главного без подпунктов', () => {
+  const r = copyToMain(REPORT, 9);
+  assert.deepEqual(r.lines, [...REPORT.slice(0, 5), '- B', ...REPORT.slice(5)]);
+  assert.equal(r.at, 5);
+  assert.deepEqual(r.insert, ['- B']);
+});
+
+test('tasks-mover: copyToMain — подпункт копируется как пункт нулевого уровня', () => {
+  const r = copyToMain(REPORT, 10);
+  assert.deepEqual(r.lines, [...REPORT.slice(0, 5), '- детали B', ...REPORT.slice(5)]);
+});
+
+test('tasks-mover: copyToMain — чекбокс и номер снимаются', () => {
+  assert.equal(copyToMain(REPORT, 11).lines[5], '- C');
+  assert.equal(copyToMain(REPORT, 12).lines[5], '- D');
+});
+
+test('tasks-mover: copyToMain — дубль без учёта пробелов, строки без изменений', () => {
+  const copy = REPORT.slice();
+  assert.deepEqual(copyToMain(copy, 13), { error: 'duplicate' });
+  assert.deepEqual(copy, REPORT);
+});
+
+test('tasks-mover: copyToMain — курсор в Главном', () => {
+  assert.deepEqual(copyToMain(REPORT, 4), { error: 'in-main' });
+  assert.deepEqual(copyToMain(REPORT, 3), { error: 'not-list' }); // сам заголовок
+});
+
+test('tasks-mover: copyToMain — курсор не на пункте списка', () => {
+  for (const i of [0, 1, 2, 6, 7, 8, 14]) assert.deepEqual(copyToMain(REPORT, i), { error: 'not-list' }, String(i));
+  assert.deepEqual(copyToMain(['---', 'tags:', '  - x', '---', '# T', '- y'], 2), { error: 'not-list' }, 'frontmatter');
+  assert.deepEqual(copyToMain(['# T', '- '], 1), { error: 'not-list' }, 'пустой пункт');
+});
+
+test('tasks-mover: copyToMain — несколько пунктов и пустое Главное', () => {
+  const many = ['## Главное', '', '- A', '\t- a1', '- E', '', '## Сделал', '- B'];
+  assert.deepEqual(copyToMain(many, 7).lines, ['## Главное', '', '- A', '\t- a1', '- E', '- B', '', '## Сделал', '- B']);
+  const empty = ['## Главное', '', '## Сделал', '- B'];
+  assert.deepEqual(copyToMain(empty, 3).lines, ['## Главное', '- B', '', '## Сделал', '- B']);
+  const tight = ['## Главное', '## Сделал', '- B'];
+  assert.deepEqual(copyToMain(tight, 2).lines, ['## Главное', '- B', '', '## Сделал', '- B']);
+  const atEnd = ['## Сделал', '- B', '## Главное', '- A'];
+  assert.deepEqual(copyToMain(atEnd, 1).lines, ['## Сделал', '- B', '## Главное', '- A', '- B']);
+});
+
+test('tasks-mover: copyToMain — нет Главного, создаётся перед ## Сделал', () => {
+  const lines = ['# Отчёт', '', '<!-- weekly-report:start -->', '## Сделал', '- B', '<!-- weekly-report:end -->'];
+  const r = copyToMain(lines, 4);
+  assert.deepEqual(r.lines, ['# Отчёт', '', '<!-- weekly-report:start -->', '## Главное', '- B', '', '## Сделал', '- B', '<!-- weekly-report:end -->']);
+  assert.equal(r.at, 3);
+  assert.deepEqual(r.insert, ['## Главное', '- B', '']);
+});
+
+test('tasks-mover: copyToMain — нет Сделал: после маркера start; нет маркера: после первого # ', () => {
+  const marker = ['# Отчёт', '<!-- weekly-report:start -->', '## Итоги', '- B'];
+  assert.deepEqual(copyToMain(marker, 3).lines,
+    ['# Отчёт', '<!-- weekly-report:start -->', '## Главное', '- B', '', '## Итоги', '- B']);
+  const h1 = ['# Отчёт', '', '## Итоги', '- B'];
+  assert.deepEqual(copyToMain(h1, 3).lines, ['# Отчёт', '', '## Главное', '- B', '', '## Итоги', '- B']);
+  const bare = ['- B'];
+  assert.deepEqual(copyToMain(bare, 0).lines, ['## Главное', '- B', '', '- B']);
 });

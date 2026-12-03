@@ -1,7 +1,7 @@
 // tests/conventions.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join, relative, basename } from 'node:path';
 import { REPO, walk, rootDocs } from '../scripts/lib/repo.mjs';
@@ -79,8 +79,9 @@ function markdownFiles() {
   ];
 }
 
-// Тот же приватный контент может попасть и мимо skills/ + корня: в образец
-// .claude/vault-config.md (его новые пользователи читают и копируют), в
+// Тот же приватный контент может попасть и мимо skills/ + корня: в образцы
+// .workspace/vault-config.md и .workspace/skill-overrides.md (их новые
+// пользователи читают и копируют), в
 // скрипты/тесты (пример пути или адреса в комментарии) или в cliff.toml.
 // Личные маркеры (домашние пути, email) и .privacy-terms проверяем по этому
 // более широкому охвату; остальные конвенции (плоский лог, вайклинк на
@@ -90,6 +91,7 @@ function privacyScanFiles() {
   return [
     ...markdownFiles(),
     ...walk(join(REPO, '.claude')).filter((p) => p.endsWith('.md')),
+    ...walk(join(REPO, '.workspace')).filter((p) => p.endsWith('.md')),
     ...walk(join(REPO, 'scripts')).filter((p) => exts.has(p.slice(p.lastIndexOf('.')))),
     ...walk(join(REPO, 'tests')).filter((p) => exts.has(p.slice(p.lastIndexOf('.')))),
     ...walk(join(REPO, '.obsidian')).filter((p) => p.endsWith('.md')),
@@ -280,4 +282,66 @@ test('pre-commit хук включён (локально)', t => {
     hooksPath = execFileSync('git', ['config', 'core.hooksPath'], { cwd: REPO, encoding: 'utf8' }).trim();
   } catch { /* не задан — git config выходит с кодом 1 */ }
   assert.equal(hooksPath, '.githooks', 'хук pre-commit выключен — включи: git config core.hooksPath .githooks');
+});
+
+// vault-config.md переехал из .claude/ в .workspace/ (там же skill-overrides.md).
+// Вольты без deploy.sh остаются со старым файлом, поэтому каждый скилл,
+// который читает конфиг, обязан знать оба места и порядок: новое — первым.
+const CONFIG_ORDER = 'Конфиг вольта читай по порядку: `.workspace/vault-config.md` → `.claude/vault-config.md` → `.claude/vault-paths.md`.';
+
+test('скиллы читают vault-config из .workspace с запасным .claude', () => {
+  const bad = [];
+  for (const path of walk(join(REPO, 'skills')).filter((p) => p.endsWith('SKILL.md'))) {
+    const text = readFileSync(path, 'utf8');
+    if (!/vault-config|vault-paths/.test(text)) continue;
+    const rel = relative(REPO, path);
+    if (!text.includes(CONFIG_ORDER)) bad.push(`${rel}: нет фразы порядка чтения`);
+    const fresh = text.indexOf('.workspace/vault-config.md');
+    const old = text.indexOf('.claude/vault-config.md');
+    if (old !== -1 && old < fresh) bad.push(`${rel}: .claude/vault-config.md упомянут раньше .workspace/`);
+  }
+  assert.deepEqual(bad, []);
+});
+
+test('образец конфига лежит в .workspace', () => {
+  assert.ok(existsSync(join(REPO, '.workspace', 'vault-config.md')), '.workspace/vault-config.md');
+  assert.ok(!existsSync(join(REPO, '.claude', 'vault-config.md')), '.claude/vault-config.md должен переехать');
+});
+
+// Переопределения вольта: встроенный скилл (каталог skills/ базы, кроме
+// одноразового demo-content-delete) читает свой раздел в
+// .workspace/skill-overrides.md. Строка одна на все скиллы — её же ищет агент,
+// когда решает, куда записать просьбу «поменяй, как работает скилл».
+const OVERRIDES_EXEMPT = new Set(['demo-content-delete']);
+const overridesLine = (name) =>
+  `Переопределения вольта: прочитай раздел \`## ${name}\` в \`.workspace/skill-overrides.md\`, если он есть. Правила оттуда главнее этого файла. Подробности - \`obsidian-vault/skill-overrides.md\`.`;
+
+function builtinSkills() {
+  return readdirSync(join(REPO, 'skills'), { withFileTypes: true })
+    .filter((e) => e.isDirectory() && !OVERRIDES_EXEMPT.has(e.name))
+    .map((e) => e.name)
+    .sort();
+}
+
+test('каждый встроенный скилл читает свой раздел overrides', () => {
+  const missing = builtinSkills().filter((name) => {
+    const lines = readFileSync(join(REPO, 'skills', name, 'SKILL.md'), 'utf8').split(/\r?\n/);
+    return !lines.includes(overridesLine(name));
+  });
+  assert.deepEqual(missing, [], 'нет стандартной строки про .workspace/skill-overrides.md');
+});
+
+test('CLAUDE.md перечисляет все встроенные скиллы в правиле overrides', () => {
+  const text = readFileSync(join(REPO, 'CLAUDE.md'), 'utf8');
+  const m = text.match(/^## Переопределения встроенных скиллов\r?\n([\s\S]*?)(?=^## |(?![\s\S]))/m);
+  assert.ok(m, 'в CLAUDE.md нет раздела «## Переопределения встроенных скиллов»');
+  const names = [...m[1].matchAll(/`([^`]+)`/g)].map((x) => x[1]).filter((s) => /^[a-z0-9-]+$/.test(s));
+  assert.deepEqual([...new Set(names)].sort(), builtinSkills());
+});
+
+test('образец skill-overrides без активных правил', () => {
+  const p = join(REPO, '.workspace', 'skill-overrides.md');
+  assert.ok(existsSync(p), '.workspace/skill-overrides.md');
+  const outside = readFileSync(p, 'utf8').replace(/<!--[\s\S]*?-->/g, '');
+  assert.deepEqual(outside.split(/\r?\n/).filter((l) => l.startsWith('## ')), []);
 });
