@@ -79,8 +79,9 @@ function markdownFiles() {
   ];
 }
 
-// Тот же приватный контент может попасть и мимо skills/ + корня: в образец
-// .claude/vault-config.md (его новые пользователи читают и копируют), в
+// Тот же приватный контент может попасть и мимо skills/ + корня: в образцы
+// .workspace/vault-config.md и .workspace/skill-overrides.md (их новые
+// пользователи читают и копируют), в
 // скрипты/тесты (пример пути или адреса в комментарии) или в cliff.toml.
 // Личные маркеры (домашние пути, email) и .privacy-terms проверяем по этому
 // более широкому охвату; остальные конвенции (плоский лог, вайклинк на
@@ -90,6 +91,7 @@ function privacyScanFiles() {
   return [
     ...markdownFiles(),
     ...walk(join(REPO, '.claude')).filter((p) => p.endsWith('.md')),
+    ...walk(join(REPO, '.workspace')).filter((p) => p.endsWith('.md')),
     ...walk(join(REPO, 'scripts')).filter((p) => exts.has(p.slice(p.lastIndexOf('.')))),
     ...walk(join(REPO, 'tests')).filter((p) => exts.has(p.slice(p.lastIndexOf('.')))),
     ...walk(join(REPO, '.obsidian')).filter((p) => p.endsWith('.md')),
@@ -280,4 +282,28 @@ test('pre-commit хук включён (локально)', t => {
     hooksPath = execFileSync('git', ['config', 'core.hooksPath'], { cwd: REPO, encoding: 'utf8' }).trim();
   } catch { /* не задан — git config выходит с кодом 1 */ }
   assert.equal(hooksPath, '.githooks', 'хук pre-commit выключен — включи: git config core.hooksPath .githooks');
+});
+
+// vault-config.md переехал из .claude/ в .workspace/ (там же skill-overrides.md).
+// Вольты без deploy.sh остаются со старым файлом, поэтому каждый скилл,
+// который читает конфиг, обязан знать оба места и порядок: новое — первым.
+const CONFIG_ORDER = 'Конфиг вольта читай по порядку: `.workspace/vault-config.md` → `.claude/vault-config.md` → `.claude/vault-paths.md`.';
+
+test('скиллы читают vault-config из .workspace с запасным .claude', () => {
+  const bad = [];
+  for (const path of walk(join(REPO, 'skills')).filter((p) => p.endsWith('SKILL.md'))) {
+    const text = readFileSync(path, 'utf8');
+    if (!/vault-config|vault-paths/.test(text)) continue;
+    const rel = relative(REPO, path);
+    if (!text.includes(CONFIG_ORDER)) bad.push(`${rel}: нет фразы порядка чтения`);
+    const fresh = text.indexOf('.workspace/vault-config.md');
+    const old = text.indexOf('.claude/vault-config.md');
+    if (old !== -1 && old < fresh) bad.push(`${rel}: .claude/vault-config.md упомянут раньше .workspace/`);
+  }
+  assert.deepEqual(bad, []);
+});
+
+test('образец конфига лежит в .workspace', () => {
+  assert.ok(existsSync(join(REPO, '.workspace', 'vault-config.md')), '.workspace/vault-config.md');
+  assert.ok(!existsSync(join(REPO, '.claude', 'vault-config.md')), '.claude/vault-config.md должен переехать');
 });
