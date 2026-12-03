@@ -18,6 +18,7 @@ try { cmState = require('@codemirror/state'); } catch (e) { /* noop */ }
 
 const DEFAULT_SETTINGS = {
   sessionOpenUrl: 'http://127.0.0.1:9722/claude-wt/session-open',
+  reportsFolder: 'Log/Reports',
 };
 
 const FILES = ['tasks.md', 'projects.md', 'tasks-future.md', 'tasks-snoozed.md', 'tasks-recurring.md', 'ideas.md'];
@@ -442,6 +443,117 @@ function parseSessionText(text) {
 
 const SESSION_LINK_CLS = 'tasks-mover-session-link';
 
+// ---- copy a report item into «## Главное» -----------------------------------
+
+const MAIN_HDR = '## Главное';
+const DONE_HDR = '## Сделал';
+const REPORT_START = '<!-- weekly-report:start -->';
+const REPORT_NAME_RE = /^\d{4}-\d{2}(-\d{2})?\.md$/;   // weekly YYYY-MM-DD, monthly YYYY-MM
+const HEADING_RE = /^#{1,6}\s/;
+
+// A weekly or monthly report: a file directly in the reports folder named
+// YYYY-MM-DD.md or YYYY-MM.md.
+function isReportFile(path, reportsFolder) {
+  const folder = String(reportsFolder || '').replace(/^\/+|\/+$/g, '');
+  if (!folder || !path.startsWith(folder + '/')) return false;
+  const rest = path.slice(folder.length + 1);
+  return !rest.includes('/') && REPORT_NAME_RE.test(rest);
+}
+
+// What Ctrl+Shift+X does in this file: 'move' — the task files (unchanged
+// behaviour), 'report' — copy into «## Главное», null — nothing.
+function moveTaskMode(file, reportsFolder) {
+  if (!file) return null;
+  if (FILES.includes(file.name)) return 'move';
+  if (isReportFile(file.path, reportsFolder)) return 'report';
+  return null;
+}
+
+// end of the YAML frontmatter (index of the first line after it), 0 if none
+function frontmatterEnd(lines) {
+  if (lines[0] !== '---') return 0;
+  for (let i = 1; i < lines.length; i++) if (lines[i] === '---') return i + 1;
+  return 0;
+}
+
+const squash = s => s.replace(/\s+/g, '');
+
+// Copy the list item at lineIdx (without its children, as a top-level `- `
+// item) to the end of the «## Главное» list. Returns { lines, at, insert } —
+// the new lines and the splice (insert `insert` before line `at`) — or
+// { error: 'not-list' | 'in-main' | 'duplicate' }. `lines` is not mutated.
+function copyToMain(lines, lineIdx) {
+  const line = lines[lineIdx];
+  const m = line === undefined || lineIdx < frontmatterEnd(lines) ? null : line.match(LIST_RE);
+  const text = m ? line.slice(m[0].length).trim() : '';
+  if (!text) return { error: 'not-list' };
+  const item = `- ${text}`;
+
+  const sectionEnd = from => {
+    let j = from;
+    while (j < lines.length && !HEADING_RE.test(lines[j]) && !lines[j].startsWith('<!--')) j++;
+    return j;
+  };
+
+  let at, insert;
+  const mainHdr = lines.indexOf(MAIN_HDR);
+  if (mainHdr !== -1) {
+    const mainEnd = sectionEnd(mainHdr + 1);
+    if (lineIdx > mainHdr && lineIdx < mainEnd) return { error: 'in-main' };
+    for (let i = mainHdr + 1; i < mainEnd; i++) {
+      const lm = lines[i].match(LIST_RE);
+      if (lm && squash(lines[i].slice(lm[0].length)) === squash(text)) return { error: 'duplicate' };
+    }
+    // end of the list: last item/child line before a blank line or a heading
+    let i = mainHdr + 1;
+    while (i < mainEnd && lines[i].trim() === '') i++;
+    if (i < mainEnd && LIST_RE.test(lines[i])) {
+      while (i < mainEnd && lines[i].trim() !== '') i++;
+      at = i;
+    } else {
+      at = mainHdr + 1;
+    }
+    insert = [item];
+  } else {
+    const done = lines.indexOf(DONE_HDR);
+    const start = lines.indexOf(REPORT_START);
+    const h1 = lines.findIndex(l => /^# /.test(l));
+    if (done !== -1) at = done;
+    else if (start !== -1) at = start + 1;
+    else if (h1 !== -1) at = h1 + 1 < lines.length && lines[h1 + 1].trim() === '' ? h1 + 2 : h1 + 1;
+    else at = frontmatterEnd(lines);
+    insert = [MAIN_HDR, item];
+  }
+  // keep a blank line between the list and whatever follows it
+  if (at < lines.length && lines[at].trim() !== '') insert.push('');
+  return { lines: [...lines.slice(0, at), ...insert, ...lines.slice(at)], at, insert };
+}
+
+// Apply copyToMain to the editor as one change (keeps the caret and undo).
+function copyToMainInEditor(editor) {
+  const lines = [];
+  for (let i = 0; i < editor.lineCount(); i++) lines.push(editor.getLine(i));
+  const r = copyToMain(lines, editor.getCursor().line);
+  if (r.error === 'duplicate') { new Notice('уже в Главном'); return; }
+  if (r.error) return;
+  const last = editor.lastLine();
+  if (r.at > last) {
+    editor.replaceRange('\n' + r.insert.join('\n'), { line: last, ch: editor.getLine(last).length });
+  } else {
+    editor.replaceRange(r.insert.join('\n') + '\n', { line: r.at, ch: 0 });
+  }
+  new Notice('скопировано в Главное');
+}
+
+// May the command run here: a list item outside «## Главное» (a duplicate
+// still counts — running it then says «already there»).
+function canCopyToMain(editor) {
+  const lines = [];
+  for (let i = 0; i < editor.lineCount(); i++) lines.push(editor.getLine(i));
+  const r = copyToMain(lines, editor.getCursor().line);
+  return r.error !== 'not-list' && r.error !== 'in-main';
+}
+
 async function openSession(plugin, name) {
   const url = (plugin.settings.sessionOpenUrl || '').trim() || DEFAULT_SETTINGS.sessionOpenUrl;
   try {
@@ -576,6 +688,16 @@ class TasksMoverSettingTab extends PluginSettingTab {
         .setValue(this.plugin.settings.sessionOpenUrl)
         .onChange(async v => {
           this.plugin.settings.sessionOpenUrl = v.trim() || DEFAULT_SETTINGS.sessionOpenUrl;
+          await this.plugin.saveData(this.plugin.settings);
+        }));
+    new Setting(containerEl)
+      .setName('Reports folder')
+      .setDesc('Weekly (YYYY-MM-DD.md) and monthly (YYYY-MM.md) reports live here. In them Move task (Ctrl+Shift+X) copies the list item under the cursor into «## Главное».')
+      .addText(t => t
+        .setPlaceholder(DEFAULT_SETTINGS.reportsFolder)
+        .setValue(this.plugin.settings.reportsFolder)
+        .onChange(async v => {
+          this.plugin.settings.reportsFolder = v.trim() || DEFAULT_SETTINGS.reportsFolder;
           await this.plugin.saveData(this.plugin.settings);
         }));
   }
@@ -754,7 +876,14 @@ module.exports = class TasksMoverPlugin extends Plugin {
       hotkeys: [{ modifiers: ['Mod', 'Shift'], key: 'x' }],
       editorCheckCallback: (checking, editor, ctx) => {
         const file = ctx.file;
-        if (!file || !FILES.includes(file.name)) return false;
+        const mode = moveTaskMode(file, this.settings.reportsFolder);
+        if (mode === 'report') {
+          // in a report: copy the item into «## Главное» instead of moving
+          if (!canCopyToMain(editor)) return false;
+          if (!checking) copyToMainInEditor(editor);
+          return true;
+        }
+        if (mode !== 'move') return false;
         const block = getBlock(editor, editor.getCursor().line);
         if (!block) return false;
         if (checking) return true;
@@ -773,7 +902,17 @@ module.exports = class TasksMoverPlugin extends Plugin {
     });
 
     this.registerEvent(this.app.workspace.on('editor-menu', (menu, editor, view) => {
-      if (!view.file || !FILES.includes(view.file.name)) return;
+      const mode = moveTaskMode(view.file, this.settings.reportsFolder);
+      if (mode === 'report') {
+        if (!canCopyToMain(editor)) return;
+        menu.addItem(item => {
+          item.setTitle('Copy to Главное');
+          item.setIcon('star');
+          item.onClick(() => copyToMainInEditor(editor));
+        });
+        return;
+      }
+      if (mode !== 'move') return;
 
       const block = getBlock(editor, editor.getCursor().line);
       if (!block) return;
@@ -792,3 +931,6 @@ module.exports = class TasksMoverPlugin extends Plugin {
 // pure helpers, exposed for tests (tests/tasks-mover.test.mjs)
 module.exports.parseSessionLine = parseSessionLine;
 module.exports.parseSessionText = parseSessionText;
+module.exports.isReportFile = isReportFile;
+module.exports.moveTaskMode = moveTaskMode;
+module.exports.copyToMain = copyToMain;
