@@ -71,7 +71,7 @@ test('tasks-mover: isReportFile — недельный и месячный от�
   assert.equal(isReportFile('Log/Reports/2026-12.md', 'Log/Reports/'), true);
   assert.equal(isReportFile('Log/Reports/2026-12.md', '/Log/Reports/'), true);
   assert.equal(isReportFile('Log/Reports/notes.md', 'Log/Reports'), false);
-  assert.equal(isReportFile('Log/Reports/sub/2026-12-02.md', 'Log/Reports'), false);
+  assert.equal(isReportFile('Log/Reports/2026/2026-12-02.md', 'Log/Reports'), true); // отчёты по годам
   assert.equal(isReportFile('Log/2026/12/2026-12-02.md', 'Log/Reports'), false);
   assert.equal(isReportFile('Log/ReportsOld/2026-12-02.md', 'Log/Reports'), false);
   assert.equal(isReportFile('tasks.md', 'Log/Reports'), false);

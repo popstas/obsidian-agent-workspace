@@ -451,13 +451,12 @@ const REPORT_START = '<!-- weekly-report:start -->';
 const REPORT_NAME_RE = /^\d{4}-\d{2}(-\d{2})?\.md$/;   // weekly YYYY-MM-DD, monthly YYYY-MM
 const HEADING_RE = /^#{1,6}\s/;
 
-// A weekly or monthly report: a file directly in the reports folder named
-// YYYY-MM-DD.md or YYYY-MM.md.
+// A weekly or monthly report: a file under the reports folder (subfolders
+// too) named YYYY-MM-DD.md or YYYY-MM.md.
 function isReportFile(path, reportsFolder) {
   const folder = String(reportsFolder || '').replace(/^\/+|\/+$/g, '');
   if (!folder || !path.startsWith(folder + '/')) return false;
-  const rest = path.slice(folder.length + 1);
-  return !rest.includes('/') && REPORT_NAME_RE.test(rest);
+  return REPORT_NAME_RE.test(path.slice(path.lastIndexOf('/') + 1));
 }
 
 // What Ctrl+Shift+X does in this file: 'move' — the task files (unchanged
