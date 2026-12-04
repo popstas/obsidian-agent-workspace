@@ -443,6 +443,55 @@ function parseSessionText(text) {
 
 const SESSION_LINK_CLS = 'tasks-mover-session-link';
 
+// ---- «Сделать задачу» --------------------------------------------------------
+
+const OPEN_TOP_TASK_RE = /^- \[ \] /;
+// Tasks plugin markers: created / due / done date
+const TASK_DATE_RE = /[ \t]*(?:➕|📅|✅)️?[ \t]*\d{4}-\d{2}-\d{2}/gu;
+const TASK_DO_SUFFIX = ' - делай, /session-rename';
+
+// An open (`- [ ] `) task at indent 0 — subtasks and done tasks do not count.
+function isOpenTopTask(line) {
+  return OPEN_TOP_TASK_RE.test(line || '');
+}
+
+// The session recorded under the task that owns line idx: the last
+// `Сессия <name>` item in its block (getBlock), or null.
+function findTaskSession(lines, idx) {
+  const editor = { getLine: i => lines[i], lineCount: () => lines.length };
+  const block = getBlock(editor, idx);
+  if (!block) return null;
+  let name = null;
+  for (let i = block.startLine + 1; i < block.endLine; i++) {
+    const s = parseSessionLine(lines[i]);
+    if (s) name = s.name;
+  }
+  return name;
+}
+
+// Prompt for a new session: the task text without the checkbox and the
+// Tasks date markers, plus the «делай» suffix. '' when no text is left.
+function taskDoPrompt(line) {
+  const text = String(line || '')
+    .replace(OPEN_TOP_TASK_RE, '')
+    .replace(TASK_DATE_RE, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return text ? text + TASK_DO_SUFFIX : '';
+}
+
+// What «Сделать задачу» does for the line idx of fileName, or null when the
+// item is not shown: { kind: 'session', name } | { kind: 'new', prompt }.
+function taskDoTarget({ fileName, lines, idx, alive, projectCwd }) {
+  if (fileName !== 'tasks.md' || alive !== true) return null;
+  if (!isOpenTopTask(lines[idx])) return null;
+  const name = findTaskSession(lines, idx);
+  if (name) return { kind: 'session', name };
+  if (!String(projectCwd || '').trim()) return null;
+  const prompt = taskDoPrompt(lines[idx]);
+  return prompt ? { kind: 'new', prompt } : null;
+}
+
 // ---- copy a report item into «## Главное» -----------------------------------
 
 const MAIN_HDR = '## Главное';
@@ -933,3 +982,7 @@ module.exports.parseSessionText = parseSessionText;
 module.exports.isReportFile = isReportFile;
 module.exports.moveTaskMode = moveTaskMode;
 module.exports.copyToMain = copyToMain;
+module.exports.isOpenTopTask = isOpenTopTask;
+module.exports.findTaskSession = findTaskSession;
+module.exports.taskDoPrompt = taskDoPrompt;
+module.exports.taskDoTarget = taskDoTarget;

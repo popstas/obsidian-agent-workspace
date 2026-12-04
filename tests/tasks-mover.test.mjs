@@ -170,3 +170,67 @@ test('tasks-mover: copyToMain — нет Сделал: после маркера
   const bare = ['- B'];
   assert.deepEqual(copyToMain(bare, 0).lines, ['## Главное', '- B', '', '- B']);
 });
+
+// ---- «Сделать задачу» ---------------------------------------------------------
+
+const { isOpenTopTask, findTaskSession, taskDoPrompt } = plugin;
+const taskDoTarget = (o) => {
+  const r = plugin.taskDoTarget(o);
+  return r === null ? null : JSON.parse(JSON.stringify(r));
+};
+
+const TASKS = [
+  '# Week:',                                  // 0
+  '- [ ] Задача A ➕ 2026-12-01',             // 1
+  '\t- Сессия first-a',                       // 2
+  '\t- детали',                               // 3
+  '\t\t- Сессия second-a (заголовок)',        // 4
+  '- [ ] Задача B ➕ 2026-12-02',             // 5
+  '\t- [ ] подзадача B',                      // 6
+  '- [x] Задача C ✅ 2026-12-03',             // 7
+  '\t- Сессия done-c',                        // 8
+  '- [ ] Задача D',                           // 9
+  '\t- Сессия d',                             // 10
+];
+
+test('tasks-mover: isOpenTopTask — только открытая задача нулевого уровня', () => {
+  assert.equal(isOpenTopTask('- [ ] A'), true);
+  for (const line of ['- [x] A', '- [X] A', '\t- [ ] A', '  - [ ] A', '- A', '', 'Сессия x']) {
+    assert.equal(isOpenTopTask(line), false, line);
+  }
+});
+
+test('tasks-mover: findTaskSession — последняя сессия в блоке задачи', () => {
+  assert.equal(findTaskSession(TASKS, 1), 'second-a');
+  assert.equal(findTaskSession(TASKS, 3), 'second-a', 'курсор на подпункте — тот же блок');
+  assert.equal(findTaskSession(TASKS, 5), null, 'сессия соседней задачи не берётся');
+  assert.equal(findTaskSession(TASKS, 9), 'd', 'блок у конца файла');
+  assert.equal(findTaskSession(TASKS, 0), null, 'не задача');
+});
+
+test('tasks-mover: taskDoPrompt — без чекбокса и маркеров Tasks', () => {
+  const tail = ' - делай, /session-rename';
+  assert.equal(taskDoPrompt('- [ ] Сделать X ➕ 2026-12-01 📅 2026-12-10'), 'Сделать X' + tail);
+  assert.equal(taskDoPrompt('- [ ] Сделать ➕ 2026-12-01 X  '), 'Сделать X' + tail);
+  assert.equal(taskDoPrompt('- [ ] A ✅ 2026-12-03'), 'A' + tail);
+  assert.equal(taskDoPrompt('- [ ] [[Ссылка]] и https://x.y/z'), '[[Ссылка]] и https://x.y/z' + tail);
+  assert.equal(taskDoPrompt('- [ ]  ➕ 2026-12-01'), '', 'только маркеры — промпта нет');
+});
+
+test('tasks-mover: taskDoTarget — когда пункт есть и что делает', () => {
+  const base = { fileName: 'tasks.md', lines: TASKS, alive: true, projectCwd: '/vault' };
+  assert.deepEqual(taskDoTarget({ ...base, idx: 1 }), { kind: 'session', name: 'second-a' });
+  assert.deepEqual(taskDoTarget({ ...base, idx: 1, projectCwd: '' }), { kind: 'session', name: 'second-a' },
+    'сессия есть — projectCwd не нужен');
+  assert.deepEqual(taskDoTarget({ ...base, idx: 5 }),
+    { kind: 'new', prompt: 'Задача B - делай, /session-rename' });
+
+  assert.equal(taskDoTarget({ ...base, idx: 5, projectCwd: '' }), null, 'нет сессии и нет cwd');
+  assert.equal(taskDoTarget({ ...base, idx: 5, projectCwd: '   ' }), null, 'cwd из пробелов');
+  assert.equal(taskDoTarget({ ...base, idx: 6 }), null, 'подзадача');
+  assert.equal(taskDoTarget({ ...base, idx: 2 }), null, 'строка сессии, не задачи');
+  assert.equal(taskDoTarget({ ...base, idx: 7 }), null, 'закрытая задача');
+  assert.equal(taskDoTarget({ ...base, idx: 1, alive: false }), null, 'w11m не отвечает');
+  assert.equal(taskDoTarget({ ...base, idx: 1, fileName: 'tasks-future.md' }), null, 'не tasks.md');
+  assert.equal(taskDoTarget({ ...base, lines: ['- [ ] ➕ 2026-12-01'], idx: 0 }), null, 'пустой промпт');
+});
