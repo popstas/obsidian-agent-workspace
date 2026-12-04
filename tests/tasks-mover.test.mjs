@@ -16,7 +16,7 @@ function loadPlugin() {
     if (id === 'obsidian') return stub;
     throw new Error(`no module ${id} in tests`); // @codemirror/* — плагин обязан пережить отсутствие
   };
-  vm.runInNewContext(src, { module, exports: module.exports, require });
+  vm.runInNewContext(src, { module, exports: module.exports, require, URL }); // URL — глобальный в Obsidian
   return module.exports;
 }
 
@@ -233,4 +233,10 @@ test('tasks-mover: taskDoTarget — когда пункт есть и что д�
   assert.equal(taskDoTarget({ ...base, idx: 1, alive: false }), null, 'w11m не отвечает');
   assert.equal(taskDoTarget({ ...base, idx: 1, fileName: 'tasks-future.md' }), null, 'не tasks.md');
   assert.equal(taskDoTarget({ ...base, lines: ['- [ ] ➕ 2026-12-01'], idx: 0 }), null, 'пустой промпт');
+});
+
+test('tasks-mover: w11mRootUrl — корень сервера из sessionOpenUrl', () => {
+  assert.equal(plugin.w11mRootUrl('http://127.0.0.1:9722/claude-wt/session-open'), 'http://127.0.0.1:9722/');
+  assert.equal(plugin.w11mRootUrl('https://nb.example:8443/x?y=1'), 'https://nb.example:8443/');
+  assert.equal(plugin.w11mRootUrl('не url'), null);
 });
