@@ -450,7 +450,7 @@ const SESSION_LINK_CLS = 'tasks-mover-session-link';
 const OPEN_TOP_TASK_RE = /^- \[ \] /;
 // Tasks plugin markers: created / due / done date
 const TASK_DATE_RE = /[ \t]*(?:➕|📅|✅)️?[ \t]*\d{4}-\d{2}-\d{2}/gu;
-const TASK_DO_SUFFIX = ' - делай, /session-rename';
+const TASK_DO_SUFFIX = ' - делай, /session-rename, /sess2task';
 
 // An open (`- [ ] `) task at indent 0 — subtasks and done tasks do not count.
 function isOpenTopTask(line) {
