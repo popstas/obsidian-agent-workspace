@@ -209,7 +209,7 @@ test('tasks-mover: findTaskSession — последняя сессия в бло
 });
 
 test('tasks-mover: taskDoPrompt — без чекбокса и маркеров Tasks', () => {
-  const tail = ' - делай, /session-rename';
+  const tail = ' - делай, /session-rename, /sess2task';
   assert.equal(taskDoPrompt('- [ ] Сделать X ➕ 2026-12-01 📅 2026-12-10'), 'Сделать X' + tail);
   assert.equal(taskDoPrompt('- [ ] Сделать ➕ 2026-12-01 X  '), 'Сделать X' + tail);
   assert.equal(taskDoPrompt('- [ ] A ✅ 2026-12-03'), 'A' + tail);
@@ -223,7 +223,7 @@ test('tasks-mover: taskDoTarget — когда пункт есть и что д�
   assert.deepEqual(taskDoTarget({ ...base, idx: 1, projectCwd: '' }), { kind: 'session', name: 'second-a' },
     'сессия есть — projectCwd не нужен');
   assert.deepEqual(taskDoTarget({ ...base, idx: 5 }),
-    { kind: 'new', prompt: 'Задача B - делай, /session-rename' });
+    { kind: 'new', prompt: 'Задача B - делай, /session-rename, /sess2task' });
 
   assert.equal(taskDoTarget({ ...base, idx: 5, projectCwd: '' }), null, 'нет сессии и нет cwd');
   assert.equal(taskDoTarget({ ...base, idx: 5, projectCwd: '   ' }), null, 'cwd из пробелов');
