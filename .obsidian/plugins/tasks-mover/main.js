@@ -19,6 +19,8 @@ try { cmState = require('@codemirror/state'); } catch (e) { /* noop */ }
 const DEFAULT_SETTINGS = {
   sessionOpenUrl: 'http://127.0.0.1:9722/claude-wt/session-open',
   reportsFolder: 'Log/Reports',
+  // vault directory on the machine where sessions run; '' = no new sessions
+  projectCwd: '',
 };
 
 const FILES = ['tasks.md', 'projects.md', 'tasks-future.md', 'tasks-snoozed.md', 'tasks-recurring.md', 'ideas.md'];
@@ -443,6 +445,55 @@ function parseSessionText(text) {
 
 const SESSION_LINK_CLS = 'tasks-mover-session-link';
 
+// ---- «Сделать задачу» --------------------------------------------------------
+
+const OPEN_TOP_TASK_RE = /^- \[ \] /;
+// Tasks plugin markers: created / due / done date
+const TASK_DATE_RE = /[ \t]*(?:➕|📅|✅)️?[ \t]*\d{4}-\d{2}-\d{2}/gu;
+const TASK_DO_SUFFIX = ' - делай, /session-rename';
+
+// An open (`- [ ] `) task at indent 0 — subtasks and done tasks do not count.
+function isOpenTopTask(line) {
+  return OPEN_TOP_TASK_RE.test(line || '');
+}
+
+// The session recorded under the task that owns line idx: the last
+// `Сессия <name>` item in its block (getBlock), or null.
+function findTaskSession(lines, idx) {
+  const editor = { getLine: i => lines[i], lineCount: () => lines.length };
+  const block = getBlock(editor, idx);
+  if (!block) return null;
+  let name = null;
+  for (let i = block.startLine + 1; i < block.endLine; i++) {
+    const s = parseSessionLine(lines[i]);
+    if (s) name = s.name;
+  }
+  return name;
+}
+
+// Prompt for a new session: the task text without the checkbox and the
+// Tasks date markers, plus the «делай» suffix. '' when no text is left.
+function taskDoPrompt(line) {
+  const text = String(line || '')
+    .replace(OPEN_TOP_TASK_RE, '')
+    .replace(TASK_DATE_RE, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return text ? text + TASK_DO_SUFFIX : '';
+}
+
+// What «Сделать задачу» does for the line idx of fileName, or null when the
+// item is not shown: { kind: 'session', name } | { kind: 'new', prompt }.
+function taskDoTarget({ fileName, lines, idx, alive, projectCwd }) {
+  if (fileName !== 'tasks.md' || alive !== true) return null;
+  if (!isOpenTopTask(lines[idx])) return null;
+  const name = findTaskSession(lines, idx);
+  if (name) return { kind: 'session', name };
+  if (!String(projectCwd || '').trim()) return null;
+  const prompt = taskDoPrompt(lines[idx]);
+  return prompt ? { kind: 'new', prompt } : null;
+}
+
 // ---- copy a report item into «## Главное» -----------------------------------
 
 const MAIN_HDR = '## Главное';
@@ -554,7 +605,7 @@ function canCopyToMain(editor) {
 }
 
 async function openSession(plugin, name) {
-  const url = (plugin.settings.sessionOpenUrl || '').trim() || DEFAULT_SETTINGS.sessionOpenUrl;
+  const url = sessionOpenUrl(plugin);
   try {
     // requestUrl, not fetch: the w11m endpoint answers no CORS preflight
     const res = await requestUrl({
@@ -571,6 +622,38 @@ async function openSession(plugin, name) {
     new Notice(`Open session ${name} failed: HTTP ${res.status}${msg ? ` — ${msg}` : ''}`, 8000);
   } catch (e) {
     new Notice(`Open session ${name} failed: ${(e && e.message) || e}`, 8000);
+  }
+}
+
+function sessionOpenUrl(plugin) {
+  return (plugin.settings.sessionOpenUrl || '').trim() || DEFAULT_SETTINGS.sessionOpenUrl;
+}
+
+// Root of the w11m server behind sessionOpenUrl: any HTTP answer there
+// (w11m says 405 to a GET) means it is up.
+function w11mRootUrl(url) {
+  try { return new URL(url).origin + '/'; } catch (e) { return null; }
+}
+
+// New Claude Code session in projectCwd that starts with prompt (w11m
+// `terminal-prompt`: `claude -- "<prompt>"`, the session names itself).
+async function startTaskSession(plugin, prompt) {
+  const cwd = (plugin.settings.projectCwd || '').trim();
+  try {
+    const res = await requestUrl({
+      url: sessionOpenUrl(plugin),
+      method: 'POST',
+      contentType: 'application/json',
+      body: JSON.stringify({ action: 'terminal-prompt', cwd, prompt }),
+      throw: false,
+    });
+    if (res.status === 200) { new Notice('Сделать: новая сессия'); return; }
+    let msg = '';
+    try { msg = (res.json && res.json.error) || ''; } catch (e) { /* not json */ }
+    if (!msg) { try { msg = (res.text || '').slice(0, 200); } catch (e) { /* noop */ } }
+    new Notice(`Сделать задачу: HTTP ${res.status}${msg ? ` — ${msg}` : ''}`, 8000);
+  } catch (e) {
+    new Notice(`Сделать задачу: ${(e && e.message) || e}`, 8000);
   }
 }
 
@@ -699,6 +782,16 @@ class TasksMoverSettingTab extends PluginSettingTab {
           this.plugin.settings.reportsFolder = v.trim() || DEFAULT_SETTINGS.reportsFolder;
           await this.plugin.saveData(this.plugin.settings);
         }));
+    new Setting(containerEl)
+      .setName('Project directory for new sessions')
+      .setDesc('«Сделать задачу» starts a new Claude Code session here (path on the machine where sessions run) for a tasks.md task without a «Сессия <name>» item. Empty: the item appears only on tasks that already have a session.')
+      .addText(t => t
+        .setPlaceholder('/path/to/vault')
+        .setValue(this.plugin.settings.projectCwd)
+        .onChange(async v => {
+          this.plugin.settings.projectCwd = v.trim();
+          await this.plugin.saveData(this.plugin.settings);
+        }));
   }
 }
 
@@ -708,6 +801,32 @@ module.exports = class TasksMoverPlugin extends Plugin {
   async onload() {
     this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
     this.addSettingTab(new TasksMoverSettingTab(this.app, this));
+
+    // «Сделать задачу» shows only while w11m answers. editor-menu is
+    // synchronous, so the menu reads the last known state and re-checks in
+    // the background for next time.
+    this.w11mAlive = false;
+    this.checkW11m();
+    this.registerInterval(window.setInterval(() => this.checkW11m(), 60 * 1000));
+    this.registerEvent(this.app.workspace.on('editor-menu', (menu, editor, view) => {
+      if (!view || !view.file || view.file.name !== 'tasks.md') return;
+      this.checkW11m();
+      const target = taskDoTarget({
+        fileName: view.file.name,
+        lines: editor.getValue().split('\n'),
+        idx: editor.getCursor().line,
+        alive: this.w11mAlive,
+        projectCwd: this.settings.projectCwd,
+      });
+      if (!target) return;
+      menu.addItem(item => {
+        item.setTitle('Сделать задачу');
+        item.setIcon('play');
+        item.onClick(() => target.kind === 'session'
+          ? openSession(this, target.name)
+          : startTaskSession(this, target.prompt));
+      });
+    }));
 
     this.registerEditorExtension(sessionEditorExtension(this));
     this.registerMarkdownPostProcessor(sessionPostProcessor(this));
@@ -925,6 +1044,23 @@ module.exports = class TasksMoverPlugin extends Plugin {
       });
     }));
   }
+
+  // GET the w11m root; any HTTP status = up, a network error = down.
+  // One request at a time: a slow answer is not stacked by the timer.
+  async checkW11m() {
+    if (this.w11mChecking) return;
+    const url = w11mRootUrl(sessionOpenUrl(this));
+    if (!url) { this.w11mAlive = false; return; }
+    this.w11mChecking = true;
+    try {
+      await requestUrl({ url, method: 'GET', throw: false });
+      this.w11mAlive = true;
+    } catch (e) {
+      this.w11mAlive = false;
+    } finally {
+      this.w11mChecking = false;
+    }
+  }
 };
 
 // pure helpers, exposed for tests (tests/tasks-mover.test.mjs)
@@ -933,3 +1069,8 @@ module.exports.parseSessionText = parseSessionText;
 module.exports.isReportFile = isReportFile;
 module.exports.moveTaskMode = moveTaskMode;
 module.exports.copyToMain = copyToMain;
+module.exports.isOpenTopTask = isOpenTopTask;
+module.exports.findTaskSession = findTaskSession;
+module.exports.taskDoPrompt = taskDoPrompt;
+module.exports.taskDoTarget = taskDoTarget;
+module.exports.w11mRootUrl = w11mRootUrl;
