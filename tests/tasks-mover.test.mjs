@@ -217,13 +217,36 @@ test('tasks-mover: taskDoPrompt — без чекбокса и маркеров 
   assert.equal(taskDoPrompt('- [ ]  ➕ 2026-12-01'), '', 'только маркеры — промпта нет');
 });
 
+test('tasks-mover: taskDoPrompt — хвосты трёх режимов', () => {
+  const line = '- [ ] Сделать X ➕ 2026-12-01 📅 2026-12-10';
+  assert.equal(taskDoPrompt(line, 'simple'), 'Сделать X - делай, /session-rename, /sess2task');
+  assert.equal(taskDoPrompt(line, 'complex'), 'Сделать X - делай, /head-session /task-prepare, /sess2task');
+  assert.equal(taskDoPrompt(line, 'autopilot'), 'Сделать X - делай, /head-session ap, /sess2task');
+  assert.equal(taskDoPrompt(line), taskDoPrompt(line, 'simple'), 'без режима — простой');
+  assert.equal(taskDoPrompt(line, 'nope'), '', 'неизвестный режим');
+});
+
 test('tasks-mover: taskDoTarget — когда пункт есть и что делает', () => {
   const base = { fileName: 'tasks.md', lines: TASKS, alive: true, projectCwd: '/vault' };
   assert.deepEqual(taskDoTarget({ ...base, idx: 1 }), { kind: 'session', name: 'second-a' });
   assert.deepEqual(taskDoTarget({ ...base, idx: 1, projectCwd: '' }), { kind: 'session', name: 'second-a' },
     'сессия есть — projectCwd не нужен');
-  assert.deepEqual(taskDoTarget({ ...base, idx: 5 }),
-    { kind: 'new', prompt: 'Задача B - делай, /session-rename, /sess2task' });
+  assert.deepEqual(taskDoTarget({ ...base, idx: 5 }), {
+    kind: 'new',
+    modes: [
+      { id: 'simple', title: 'Простая задача', prompt: 'Задача B - делай, /session-rename, /sess2task' },
+      { id: 'complex', title: 'Сложная задача', prompt: 'Задача B - делай, /head-session /task-prepare, /sess2task' },
+      { id: 'autopilot', title: 'Автопилот', prompt: 'Задача B - делай, /head-session ap, /sess2task' },
+    ],
+  }, 'нет сессии — подменю из трёх режимов по порядку');
+  assert.equal(taskDoTarget({ ...base, idx: 1 }).modes, undefined, 'есть сессия — без режимов');
+
+  const dated = taskDoTarget({ ...base, lines: ['- [ ] Задача E ➕ 2026-12-01 📅 2026-12-10'], idx: 0 });
+  assert.deepEqual(dated.modes.map(m => m.prompt), [
+    'Задача E - делай, /session-rename, /sess2task',
+    'Задача E - делай, /head-session /task-prepare, /sess2task',
+    'Задача E - делай, /head-session ap, /sess2task',
+  ], 'даты ➕/📅 вырезаны во всех режимах');
 
   assert.equal(taskDoTarget({ ...base, idx: 5, projectCwd: '' }), null, 'нет сессии и нет cwd');
   assert.equal(taskDoTarget({ ...base, idx: 5, projectCwd: '   ' }), null, 'cwd из пробелов');

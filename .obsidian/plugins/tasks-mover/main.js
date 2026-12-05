@@ -450,7 +450,14 @@ const SESSION_LINK_CLS = 'tasks-mover-session-link';
 const OPEN_TOP_TASK_RE = /^- \[ \] /;
 // Tasks plugin markers: created / due / done date
 const TASK_DATE_RE = /[ \t]*(?:➕|📅|✅)️?[ \t]*\d{4}-\d{2}-\d{2}/gu;
-const TASK_DO_SUFFIX = ' - делай, /session-rename, /sess2task';
+// Submenu items of «Сделать задачу» for a task without a session, in menu
+// order. head-session renames itself, so only the simple mode asks for
+// /session-rename.
+const TASK_DO_MODES = [
+  { id: 'simple', title: 'Простая задача', suffix: ' - делай, /session-rename, /sess2task' },
+  { id: 'complex', title: 'Сложная задача', suffix: ' - делай, /head-session /task-prepare, /sess2task' },
+  { id: 'autopilot', title: 'Автопилот', suffix: ' - делай, /head-session ap, /sess2task' },
+];
 
 // An open (`- [ ] `) task at indent 0 — subtasks and done tasks do not count.
 function isOpenTopTask(line) {
@@ -472,26 +479,31 @@ function findTaskSession(lines, idx) {
 }
 
 // Prompt for a new session: the task text without the checkbox and the
-// Tasks date markers, plus the «делай» suffix. '' when no text is left.
-function taskDoPrompt(line) {
+// Tasks date markers, plus the suffix of the mode (TASK_DO_MODES id, default
+// 'simple'). '' when no text is left or the mode is unknown.
+function taskDoPrompt(line, modeId = 'simple') {
+  const mode = TASK_DO_MODES.find(m => m.id === modeId);
+  if (!mode) return '';
   const text = String(line || '')
     .replace(OPEN_TOP_TASK_RE, '')
     .replace(TASK_DATE_RE, '')
     .replace(/\s+/g, ' ')
     .trim();
-  return text ? text + TASK_DO_SUFFIX : '';
+  return text ? text + mode.suffix : '';
 }
 
 // What «Сделать задачу» does for the line idx of fileName, or null when the
-// item is not shown: { kind: 'session', name } | { kind: 'new', prompt }.
+// item is not shown: { kind: 'session', name } — open it;
+// { kind: 'new', modes: [{ id, title, prompt }] } — a submenu, one item a mode.
 function taskDoTarget({ fileName, lines, idx, alive, projectCwd }) {
   if (fileName !== 'tasks.md' || alive !== true) return null;
   if (!isOpenTopTask(lines[idx])) return null;
   const name = findTaskSession(lines, idx);
   if (name) return { kind: 'session', name };
   if (!String(projectCwd || '').trim()) return null;
-  const prompt = taskDoPrompt(lines[idx]);
-  return prompt ? { kind: 'new', prompt } : null;
+  if (!taskDoPrompt(lines[idx])) return null;
+  const modes = TASK_DO_MODES.map(m => ({ id: m.id, title: m.title, prompt: taskDoPrompt(lines[idx], m.id) }));
+  return { kind: 'new', modes };
 }
 
 // ---- copy a report item into «## Главное» -----------------------------------
@@ -822,9 +834,16 @@ module.exports = class TasksMoverPlugin extends Plugin {
       menu.addItem(item => {
         item.setTitle('Сделать задачу');
         item.setIcon('play');
-        item.onClick(() => target.kind === 'session'
-          ? openSession(this, target.name)
-          : startTaskSession(this, target.prompt));
+        if (target.kind === 'session') {
+          item.onClick(() => openSession(this, target.name));
+          return;
+        }
+        const sub = item.setSubmenu();
+        for (const mode of target.modes) {
+          sub.addItem(i => i
+            .setTitle(mode.title)
+            .onClick(() => startTaskSession(this, mode.prompt)));
+        }
       });
     }));
 
