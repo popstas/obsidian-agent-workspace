@@ -17,19 +17,19 @@
   "setupDocs": [
     {
       "path": "README.md",
-      "sha256": "56d1aba5a1c87dc621db0aa57e0a74a6d019ba3e42989ced8ea349e57b1fab41"
+      "sha256": "30018423dfb54369fae959f9ce2d54cf624dac2e20e587ae2e9b9aa9717feb0a"
     },
     {
       "path": "README_ru.md",
-      "sha256": "6f3482b8c695dc22ba40b7cff5df7df2e2d05638e098ec422fb54f90c47f2bbb"
+      "sha256": "ca32134a07898b18c1f708a8c8766a64eeea564c27cac687734f0ac7dd034881"
     },
     {
       "path": "INTEGRATION.md",
-      "sha256": "2bd7ad974a1e8c59b9a2c4d8b18467d96b7fe05b1fb8915724b7579dfe31e5f7"
+      "sha256": "6f7e120e1d6364f08abda3d7664407ce0499fb824f50653902b344cf1c8d392e"
     },
     {
       "path": "CONTRIBUTING.md",
-      "sha256": "e81d3488b6df63165e5db30a2eadc091079bbbb388938be0e2a4aaec062b7312"
+      "sha256": "e42b0f6ee972ab7d7e65dd056911401cb7f0aebe5e745a2bc3584dc0b76baa37"
     }
   ],
   "baseOnly": [
