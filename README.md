@@ -97,20 +97,21 @@ Do not use git pull and do not copy the new version over the folder.
    skip this step: old skills read only .claude/, new ones read both places.
 6. Prepare my changes to built-in skills for .workspace/skill-overrides.md, one section
    ## <skill> each; for first-task-do keep rules about choosing the task in
-   ## first-task-do and move rules about working on it into ## task-prepare. The version
-   number does not pin down the exact old base: a difference that the new version
-   already has is a change of the base itself, do not record it; if you are not sure a
-   change is mine, ask. Show me these sections. After I agree, add to the file the
-   sections of the skills I allowed to replace, and only then replace them. Do not delete files in a
-   skill folder that are in neither archive (my templates, scripts). Do not erase
-   existing sections. Leave my own skills alone; if one of mine has the name of a
-   built-in one, offer to rename both the folder of mine and name: in its SKILL.md, and
-   only then install the built-in. If I refuse, keep mine, do not install the built-in
-   and tell me so.
+   ## first-task-do and move rules about working on it into ## task-prepare.
+   Compare the whole SKILL.md, including the description in its header. Swapped
+   examples alone (names, projects, services) are not a rule, do not record them. The
+   version number does not pin down the exact old base: a difference that the new
+   version already has is a change of the base itself, do not record it; if you are
+   not sure a change is mine, ask. Show me these sections. After I agree, add to the
+   file the sections of the skills I allowed to replace, and only then replace them.
+   Do not delete files in a skill folder that are in neither archive (my templates,
+   scripts). Do not erase existing sections. Leave my own skills alone; if one of mine
+   has the name of a built-in one, offer to rename both the folder of mine and name:
+   in its SKILL.md, and only then install the built-in. If I refuse, keep mine, do not
+   install the built-in and tell me so.
    If I refuse to replace a built-in skill that has my changes, keep it, do not write
-   a new section for it (my changes work from the skill itself), add to its
-   folder the files of the new version that neither I nor the old archive have, and
-   tell me so.
+   a new section for it (my changes work from the skill itself), add to its folder the
+   files of the new version that neither I nor the old archive have, and tell me so.
 7. Add to my CLAUDE.md, from the new version, the sections "Переопределения встроенных
    скиллов" and "Обновление workspace" and the new skills in the list. If such a
    section already exists and differs, show me both and ask.
@@ -133,9 +134,10 @@ Do not use git pull and do not copy the new version over the folder.
     reach it. If any built-in skill is not updated (I refused to replace it or to
     rename my own skill with the same name), do not touch the manifests, name those
     skills and tell me the update can be repeated once I decide, and that until then
-    .claude/vault-config.md must not be moved, even if the agent suggests it. Otherwise, as the very last action replace the
-    manifests from step 4, .claude-plugin/plugin.json after all the others. Tell me
-    what changed and how to roll back.
+    .claude/vault-config.md must not be moved, even if the agent suggests it.
+    Otherwise, as the very last action replace the manifests from step 4,
+    .claude-plugin/plugin.json after all the others. Tell me what changed and how to
+    roll back.
 ```
 
 After this update (and in a workspace installed from 0.5.0 or newer) the phrase "update the workspace" is enough: the agent takes the instructions from the latest release and asks before changing anything.
