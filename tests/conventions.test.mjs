@@ -345,3 +345,29 @@ test('образец skill-overrides без активных правил', () =
   const outside = readFileSync(p, 'utf8').replace(/<!--[\s\S]*?-->/g, '');
   assert.deepEqual(outside.split(/\r?\n/).filter((l) => l.startsWith('## ')), []);
 });
+
+// Промпт обновления вставляют из README, а агент берёт его из INTEGRATION.md
+// релиза — разошедшиеся копии означали бы два разных обновления.
+test('промпт обновления совпадает в README и INTEGRATION.md', () => {
+  const block = (file, start) => {
+    const text = readFileSync(join(REPO, file), 'utf8').replace(/\r\n/g, '\n');
+    const m = text.match(new RegExp('```text\\n(' + start + ' [\\s\\S]*?)```'));
+    assert.ok(m, `${file}: нет блока с промптом обновления`);
+    return m[1];
+  };
+  const ru = block('README_ru.md', 'Обнови это рабочее пространство до');
+  assert.equal(block('INTEGRATION.md', 'Обнови это рабочее пространство до'), ru);
+  const version = (s) => s.match(/\d+\.\d+\.\d+/)[0];
+  assert.equal(version(block('README.md', 'Update this workspace to')), version(ru));
+  // Впереди package.json номер быть может (релиз ещё не выпущен), позади — нет:
+  // иначе release.mjs выпустит версию, чей промпт зовёт на прошлую.
+  const released = JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8')).version;
+  assert.ok(version(ru).localeCompare(released, 'en', { numeric: true }) >= 0,
+    `промпт обновления зовёт на ${version(ru)}, а выпускается ${released}`);
+  // На теге (release.yml гоняет тесты) — только точное совпадение: архива
+  // будущей версии ещё нет.
+  if (process.env.GITHUB_REF_TYPE === 'tag') {
+    assert.equal(version(ru), released);
+    assert.equal(process.env.GITHUB_REF_NAME, `v${released}`);
+  }
+});

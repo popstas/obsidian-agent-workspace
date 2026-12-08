@@ -36,6 +36,14 @@
 
 Подробности — `skills/obsidian-vault/skill-overrides.md`.
 
+## Обновление workspace
+
+Только по прямой просьбе пользователя («обнови workspace», «update the workspace»):
+
+1. Возьми `INTEGRATION.md` из [последнего GitHub Release](https://github.com/popstas/obsidian-agent-workspace/releases/latest) по его тегу (`https://raw.githubusercontent.com/popstas/obsidian-agent-workspace/<тег>/INTEGRATION.md`), не из `main` и не из локальной копии, и выполни раздел «Обновление workspace». Раздела там нет — остановись и скажи.
+2. До первого изменения назови версию и откуда взят раздел и дождись согласия.
+3. В репозитории разработки базы не выполняй. Push-адрес `origin` ведёт на `popstas/obsidian-agent-workspace` — спроси, это разработка базы или vault с неразведённым remote.
+
 ## Автоматизация
 
 - `.claude/gen-tasks-json.cjs` — пересобирает `files/tasks.json` (счётчики задач) из `tasks.md`. Запускается на старте сессии и хуком `PostToolUse` (`.claude/hooks/tasks-changed.mjs`) после правок `tasks.md`. `files/tasks.json` в `.gitignore`; считаются только чекбоксы нулевого отступа.

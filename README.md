@@ -33,9 +33,103 @@ Ask me before deleting or overwriting anything. If a step can't be verified,
 stop and tell me instead of assuming it worked.
 ```
 
-The agent downloads the project, asks its questions, adapts the files, and tells you what it changed. Setup usually fits in one session.
+The agent downloads the project, asks its questions, saves your answers into the workspace settings, and tells you what it changed. Setup usually fits in one session.
 
 Already comfortable with git? `git clone https://github.com/popstas/obsidian-agent-workspace my-workspace`, start the agent inside the folder, and paste the same prompt from step 2 on. Windows, connecting to an existing vault, and the "skills only" mode are covered in [INTEGRATION.md](INTEGRATION.md).
+
+## Update
+
+For a workspace already set up on version 0.2 or newer. **Never copy the new version over the folder**: it would overwrite your tasks, settings and skill changes.
+
+Open the agent in your workspace folder and paste this text:
+
+```text
+Update this workspace to 0.5.0 of the project
+https://github.com/popstas/obsidian-agent-workspace
+Explain in plain words. My tasks, notes and settings must survive.
+Do not use git pull and do not copy the new version over the folder.
+
+0. Change nothing yet and tell me: the OS; where the folder lives; which agent you
+   are; whether there is .git; where you see the built-in skills from and where their
+   files are; the installed version (from .claude-plugin/plugin.json or from the
+   plugin; ask if you cannot tell); whether there is a copy of vault-connect in my home
+   folder. Name the version you are updating to and where this text came from. Ask what
+   I changed myself. Start only after I explicitly agree.
+   Stop and tell me if the installed version is newer (never downgrade) or the same
+   (nothing to update). If the push URL of origin points to
+   popstas/obsidian-agent-workspace, ask whether this is my workspace or the
+   development checkout of the base. In a development checkout do nothing; in a
+   workspace offer to detach origin as the section about remotes in INTEGRATION.md of
+   the new version says, and go on.
+   If the built-in skills come from the plugin on GitHub and are not in this folder:
+   the same plugin version is no reason to stop here;
+   do steps 1 and 2; update the plugin and check that its version is not lower than the
+   new one; update by step 4 the base files that were copied into this folder by hand
+   (tasks-mover, snippets, hooks and the counter in .claude/), add no new ones; do
+   steps 5, 7 and 10 (without the manifests). Steps 3, 6, 8 and 9 are not needed.
+   If the built-in skills live in another folder (for example a real .claude/skills
+   directory), compare and update them there, do not create a second copy in skills/.
+1. Ask me to close Obsidian. Copy the whole folder next to it, with the date and time
+   in the name, and check the copy.
+2. Download the zip archives of my old version and of the new one into a temporary
+   folder outside the vault (on GitHub they are tags like v0.5.0).
+3. Do not take from the new archive: tasks*.md, ideas.md, projects.md, index.md, Log/,
+   Notes/, files/, .workspace/, CLAUDE.md, .obsidian settings (except tasks-mover and
+   snippets), .claude/settings.json, demo-content-delete, demo-manifest.json, tests/,
+   .github/, README*, INTEGRATION.md, CONTRIBUTING.md, CHANGELOG.md.
+4. Compare the rest (ignoring CRLF and BOM): neither I nor the old archive has it -
+   add it; I don't have it but the old archive does - I may have deleted it, ask; same
+   as the new one - skip; same as the old one - replace. Compare a skill as a whole
+   folder.
+   The old archive and I have it but the new one does not - the base dropped it: ask
+   whether to delete it (except .claude/vault-config.md: step 5 handles it).
+   Replace without asking, even if different, only these: main.js and manifest.json of
+   tasks-mover, skills/Skills list.md (add my own skills back to it and remove the ones
+   I do not have after the update), and the manifests in the *-plugin folders (the ones named obsidian-agent-workspace). Replace those
+   manifests last, in step 10: while they carry the old version, an interrupted update
+   can be started over.
+   Show me everything else that differs and ask (skills: see step 6). A skill or
+   snippet that is not in the old archive but that I already have may be mine.
+5. If .claude/vault-config.md exists, move it to .workspace/vault-config.md without
+   changing values. If there is already a file there, show me both and ask. No old
+   file - skip this step.
+6. Write my changes to built-in skills into .workspace/skill-overrides.md, one section
+   ## <skill> each; for first-task-do keep rules about choosing the task in
+   ## first-task-do and move rules about working on it into ## task-prepare. The version
+   number does not pin down the exact old base: a difference that the new version
+   already has is a change of the base itself, do not record it; if you are not sure a
+   change is mine, ask. Show me the file
+   and replace the skills with the new ones after I agree. Do not delete files in a
+   skill folder that are in neither archive (my templates, scripts). Do not erase
+   existing sections. Leave my own skills alone; if one of mine has the name of a
+   built-in one, offer to rename both the folder of mine and name: in its SKILL.md, and
+   only then install the built-in. If I refuse, keep mine, do not install the built-in
+   and tell me so.
+7. Add to my CLAUDE.md, from the new version, the sections "Переопределения встроенных
+   скиллов" and "Обновление workspace" and the new skills in the list. If such a
+   section already exists and differs, show me both and ask.
+8. Offer to delete (they stay in the copy from step 1): demo-content-delete,
+   demo-manifest.json, tests/, .github/, .githooks/, README*, INTEGRATION.md,
+   CONTRIBUTING.md. Anything that differs from both archives, show me first: it may
+   be mine. Warn me: once README and INTEGRATION.md are deleted, the links to them in
+   my tasks.md stop opening.
+9. Ask me to open a new session, keep this one open, and come back here to say whether
+   task-prepare is visible. If not: in
+   Codex create a link .agents/skills to the built-in skills folder found in step 0 (usually
+   skills/), in Claude .claude/skills to the same folder
+   (symlink on Mac and Linux, junction on Windows, local disk only). If that folder
+   already exists, do not delete or replace it, show me and ask. If skills show up
+   twice, remove the link you added: only the link itself, without rm -r or
+   Remove-Item -Recurse, or the skills themselves may be erased.
+10. Compare tasks*.md, Log/, Notes/ with the copy: there must be no changes, otherwise
+    stop and show me. If there is a copy of vault-connect in my home folder, offer to
+    install it again with the same name and vault path: updating the vault does not
+    reach it. As the very last action replace the manifests from step 4,
+    .claude-plugin/plugin.json after all the others. Tell me what changed and how to
+    roll back.
+```
+
+After this update (and in a workspace installed from 0.5.0 or newer) the phrase "update the workspace" is enough: the agent takes the instructions from the latest release and asks before changing anything.
 
 ## What this is
 
