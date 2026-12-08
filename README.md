@@ -70,7 +70,8 @@ Do not use git pull and do not copy the new version over the folder.
    If the built-in skills live in another folder (for example a real .claude/skills
    directory), compare and update them there, do not create a second copy in skills/.
 1. Ask me to close Obsidian. Copy the whole folder next to it, with the date and time
-   in the name, and check the copy.
+   in the name, and check the copy. The copy is only for rollback, do not change it:
+   everything else happens in my folder.
 2. Download the zip archives of my old version and of the new one into a temporary
    folder outside the vault (on GitHub they are tags like v0.5.0).
 3. Do not take from the new archive: tasks*.md, ideas.md, projects.md, index.md, Log/,
@@ -98,12 +99,14 @@ Do not use git pull and do not copy the new version over the folder.
 6. Prepare my changes to built-in skills for .workspace/skill-overrides.md, one section
    ## <skill> each; for first-task-do keep rules about choosing the task in
    ## first-task-do and move rules about working on it into ## task-prepare.
-   Compare the whole SKILL.md, including the description in its header. Swapped
-   examples alone (names, projects, services) are not a rule, do not record them. The
-   version number does not pin down the exact old base: a difference that the new
-   version already has is a change of the base itself, do not record it; if you are
-   not sure a change is mine, ask. Show me these sections. After I agree, add to the
+   My change is how my file differs from the old archive; describe in the section how
+   it is in mine. Compare the whole SKILL.md, including the description in its
+   header. Swapped examples alone (names, projects, services) are not a rule, do not
+   record them. The version number does not pin down the exact old base: a difference
+   that the new version already has is a change of the base itself, do not record it;
+   if you are not sure a change is mine, ask. Show me these sections. After I agree, add to the
    file the sections of the skills I allowed to replace, and only then replace them.
+   No file yet - create it: the first line says what the file is, then only sections.
    Do not delete files in a skill folder that are in neither archive (my templates,
    scripts). Do not erase existing sections. Leave my own skills alone; if one of mine
    has the name of a built-in one, offer to rename both the folder of mine and name:
