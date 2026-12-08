@@ -99,8 +99,8 @@ Do not use git pull and do not copy the new version over the folder.
    ## first-task-do and move rules about working on it into ## task-prepare. The version
    number does not pin down the exact old base: a difference that the new version
    already has is a change of the base itself, do not record it; if you are not sure a
-   change is mine, ask. Show me these sections, and after I agree replace the skills
-   with the new ones and add the sections of the replaced ones to the file. Do not delete files in a
+   change is mine, ask. Show me these sections. After I agree, add to the file the
+   sections of the skills I allowed to replace, and only then replace them. Do not delete files in a
    skill folder that are in neither archive (my templates, scripts). Do not erase
    existing sections. Leave my own skills alone; if one of mine has the name of a
    built-in one, offer to rename both the folder of mine and name: in its SKILL.md, and
@@ -131,7 +131,8 @@ Do not use git pull and do not copy the new version over the folder.
     install it again with the same name and vault path: updating the vault does not
     reach it. If any built-in skill is not updated (I refused to replace it or to
     rename my own skill with the same name), do not touch the manifests, name those
-    skills and tell me the update can be repeated once I decide. Otherwise, as the very last action replace the
+    skills and tell me the update can be repeated once I decide, and that until then
+    .claude/vault-config.md must not be moved, even if the agent suggests it. Otherwise, as the very last action replace the
     manifests from step 4, .claude-plugin/plugin.json after all the others. Tell me
     what changed and how to roll back.
 ```
