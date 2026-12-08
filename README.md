@@ -106,9 +106,10 @@ Do not use git pull and do not copy the new version over the folder.
    built-in one, offer to rename both the folder of mine and name: in its SKILL.md, and
    only then install the built-in. If I refuse, keep mine, do not install the built-in
    and tell me so.
-   If I refuse to replace a built-in skill that has my changes, keep it, but add to
-   its folder the files of the new version that I do not have, and tell me: this
-   skill does not read skill-overrides.md, my changes work from the skill itself.
+   If I refuse to replace a built-in skill that has my changes, keep it, remove its
+   section from skill-overrides.md (my changes work from the skill itself), add to its
+   folder the files of the new version that neither I nor the old archive have, and
+   tell me so.
 7. Add to my CLAUDE.md, from the new version, the sections "Переопределения встроенных
    скиллов" and "Обновление workspace" and the new skills in the list. If such a
    section already exists and differs, show me both and ask.
@@ -129,9 +130,10 @@ Do not use git pull and do not copy the new version over the folder.
     stop and show me. If there is a copy of vault-connect in my home folder, offer to
     install it again with the same name and vault path: updating the vault does not
     reach it. Delete the old .claude/vault-config.md only if all built-in skills now
-    come from the new version: the old ones read only that file. If I refused to
-    replace any built-in skill, do not touch the manifests and tell me the update can
-    be repeated once I decide. Otherwise, as the very last action replace the
+    come from the new version: the old ones read only that file. If any built-in
+    skill is not updated (I refused to replace it or to rename my own skill with the
+    same name), do not touch the manifests, name those skills and tell me the update
+    can be repeated once I decide. Otherwise, as the very last action replace the
     manifests from step 4, .claude-plugin/plugin.json after all the others. Tell me
     what changed and how to roll back.
 ```
