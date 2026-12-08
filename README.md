@@ -105,8 +105,9 @@ Do not use git pull and do not copy the new version over the folder.
    record them. The version number does not pin down the exact old base: a difference
    that the new version already has is a change of the base itself, do not record it;
    if you are not sure a change is mine, ask. Show me these sections and, as a separate
-   list, the differences you did not record, each with its reason. After I agree, add to the
-   file the sections of the skills I allowed to replace, and only then replace them.
+   list, the differences you did not record, each with its reason. After I agree, add
+   to the file the sections of the skills I allowed to replace, and only then replace
+   them.
    No file yet - create it: the first line says what the file is, then only sections.
    Do not delete files in a skill folder that are in neither archive (my templates,
    scripts). Do not erase existing sections. Leave my own skills alone; if one of mine
