@@ -1,6 +1,6 @@
 ---
 name: obsidian-vault
-description: Use when reading, editing, organizing, or adding notes in a private Obsidian work vault — covers folder taxonomy, wikilink rules, where each kind of note belongs, sensitive-content handling, and Obsidian-specific conventions.
+description: Use when reading, editing or adding notes in an Obsidian work vault — folder taxonomy, wikilinks, where each note goes, sensitive content.
 ---
 
 # Obsidian Vault

@@ -1,6 +1,6 @@
 ---
 name: askme
-description: Use when the user types /askme or asks to be interviewed about the previous answer - "спроси меня", "задай вопросы по ответу", "проинтервьюируй меня", "уточни у меня развилки". Запускается вручную - /askme [фокус].
+description: Проинтервьюировать пользователя по развилкам предыдущего ответа — /askme [фокус], «спроси меня», «задай вопросы по ответу».
 ---
 
 # askme
