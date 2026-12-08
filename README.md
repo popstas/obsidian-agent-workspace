@@ -56,8 +56,11 @@ Do not use git pull and do not copy the new version over the folder.
    folder. Name the version you are updating to and where this text came from. Ask what
    I changed myself. Start only after I explicitly agree.
    Stop and tell me if the installed version is newer (never downgrade) or the same
-   (nothing to update), or if the push URL of origin points to
-   popstas/obsidian-agent-workspace: that is the development checkout of the base.
+   (nothing to update). If the push URL of origin points to
+   popstas/obsidian-agent-workspace, ask whether this is my workspace or the
+   development checkout of the base. In a development checkout do nothing; in a
+   workspace offer to detach origin as the section about remotes in INTEGRATION.md of
+   the new version says, and go on.
    If the built-in skills come from the plugin on GitHub and are not in this folder:
    the same plugin version is no reason to stop here;
    do steps 1 and 2; update the plugin and check that its version is not lower than the
