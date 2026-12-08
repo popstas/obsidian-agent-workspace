@@ -82,7 +82,7 @@ Do not use git pull and do not copy the new version over the folder.
    as the new one - skip; same as the old one - replace. Compare a skill as a whole
    folder.
    The old archive and I have it but the new one does not - the base dropped it: ask
-   whether to delete it (except .claude/vault-config.md: steps 5 and 10 handle it).
+   whether to delete it (except .claude/vault-config.md: step 5 handles it).
    Replace without asking, even if different, only these: main.js and manifest.json of
    tasks-mover, skills/Skills list.md (add my own skills back to it and remove the ones
    I do not have after the update), and the manifests in the *-plugin folders (the ones named obsidian-agent-workspace). Replace those
@@ -90,24 +90,24 @@ Do not use git pull and do not copy the new version over the folder.
    can be started over.
    Show me everything else that differs and ask (skills: see step 6). A skill or
    snippet that is not in the old archive but that I already have may be mine.
-5. If .claude/vault-config.md exists, copy it to .workspace/vault-config.md without
-   changing values; keep the old file for now, step 10 decides its fate. If
-   .workspace/ already has the file, show me both and ask. No old file - skip this
-   step.
-6. Write my changes to built-in skills into .workspace/skill-overrides.md, one section
+5. Do this after step 6. If .claude/vault-config.md exists, move it to
+   .workspace/vault-config.md without changing values. If there is already a file
+   there, show me both and ask. No old file, or any built-in skill stayed old (step 6) -
+   skip this step: old skills read only .claude/, new ones read both places.
+6. Prepare my changes to built-in skills for .workspace/skill-overrides.md, one section
    ## <skill> each; for first-task-do keep rules about choosing the task in
    ## first-task-do and move rules about working on it into ## task-prepare. The version
    number does not pin down the exact old base: a difference that the new version
    already has is a change of the base itself, do not record it; if you are not sure a
-   change is mine, ask. Show me the file
-   and replace the skills with the new ones after I agree. Do not delete files in a
+   change is mine, ask. Show me these sections, and after I agree replace the skills
+   with the new ones and add the sections of the replaced ones to the file. Do not delete files in a
    skill folder that are in neither archive (my templates, scripts). Do not erase
    existing sections. Leave my own skills alone; if one of mine has the name of a
    built-in one, offer to rename both the folder of mine and name: in its SKILL.md, and
    only then install the built-in. If I refuse, keep mine, do not install the built-in
    and tell me so.
-   If I refuse to replace a built-in skill that has my changes, keep it, remove its
-   section from skill-overrides.md (my changes work from the skill itself), add to its
+   If I refuse to replace a built-in skill that has my changes, keep it, do not write
+   a new section for it (my changes work from the skill itself), add to its
    folder the files of the new version that neither I nor the old archive have, and
    tell me so.
 7. Add to my CLAUDE.md, from the new version, the sections "Переопределения встроенных
@@ -129,11 +129,9 @@ Do not use git pull and do not copy the new version over the folder.
 10. Compare tasks*.md, Log/, Notes/ with the copy: there must be no changes, otherwise
     stop and show me. If there is a copy of vault-connect in my home folder, offer to
     install it again with the same name and vault path: updating the vault does not
-    reach it. Delete the old .claude/vault-config.md only if all built-in skills now
-    come from the new version: the old ones read only that file. If any built-in
-    skill is not updated (I refused to replace it or to rename my own skill with the
-    same name), do not touch the manifests, name those skills and tell me the update
-    can be repeated once I decide. Otherwise, as the very last action replace the
+    reach it. If any built-in skill is not updated (I refused to replace it or to
+    rename my own skill with the same name), do not touch the manifests, name those
+    skills and tell me the update can be repeated once I decide. Otherwise, as the very last action replace the
     manifests from step 4, .claude-plugin/plugin.json after all the others. Tell me
     what changed and how to roll back.
 ```
