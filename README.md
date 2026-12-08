@@ -69,8 +69,8 @@ Do not use git pull and do not copy the new version over the folder.
    steps 5, 7 and 10 (without the manifests). Steps 3, 6, 8 and 9 are not needed.
    If the built-in skills live in another folder (for example a real .claude/skills
    directory), compare and update them there, do not create a second copy in skills/.
-1. Ask me to close Obsidian. Copy the whole folder next to it, with the date in the
-   name, and check the copy.
+1. Ask me to close Obsidian. Copy the whole folder next to it, with the date and time
+   in the name, and check the copy.
 2. Download the zip archives of my old version and of the new one into a temporary
    folder outside the vault (on GitHub they are tags like v0.5.0).
 3. Do not take from the new archive: tasks*.md, ideas.md, projects.md, index.md, Log/,
@@ -99,17 +99,22 @@ Do not use git pull and do not copy the new version over the folder.
    number does not pin down the exact old base: a difference that the new version
    already has is a change of the base itself, do not record it; if you are not sure a
    change is mine, ask. Show me the file
-   and replace the skills with the new ones after I agree. Do not erase existing
-   sections. Leave my own skills alone; if one of mine has the name of a built-in one,
-   offer to rename mine and only then install the built-in.
+   and replace the skills with the new ones after I agree. Do not delete files in a
+   skill folder that are in neither archive (my templates, scripts). Do not erase
+   existing sections. Leave my own skills alone; if one of mine has the name of a
+   built-in one, offer to rename both the folder of mine and name: in its SKILL.md, and
+   only then install the built-in. If I refuse, keep mine, do not install the built-in
+   and tell me so.
 7. Add to my CLAUDE.md, from the new version, the sections "Переопределения встроенных
    скиллов" and "Обновление workspace" and the new skills in the list. If such a
    section already exists and differs, show me both and ask.
 8. Offer to delete (they stay in the copy from step 1): demo-content-delete,
    demo-manifest.json, tests/, .github/, .githooks/, README*, INTEGRATION.md,
    CONTRIBUTING.md. Anything that differs from both archives, show me first: it may
-   be mine.
-9. Ask me to open a new session and check that task-prepare is visible. If not: in
+   be mine. Warn me: once README and INTEGRATION.md are deleted, the links to them in
+   my tasks.md stop opening.
+9. Ask me to open a new session, keep this one open, and come back here to say whether
+   task-prepare is visible. If not: in
    Codex create a link .agents/skills to the built-in skills folder found in step 0 (usually
    skills/), in Claude .claude/skills to the same folder
    (symlink on Mac and Linux, junction on Windows, local disk only). If that folder
