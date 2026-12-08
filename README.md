@@ -44,7 +44,7 @@ For a workspace already set up on version 0.2 or newer. **Never copy the new ver
 Open the agent in your workspace folder and paste this text:
 
 ```text
-Update this workspace to 0.5.0 of the project
+Update this workspace to 0.5.1 of the project
 https://github.com/popstas/obsidian-agent-workspace
 Explain in plain words. My tasks, notes and settings must survive.
 Do not use git pull and do not copy the new version over the folder.
@@ -82,7 +82,7 @@ Do not use git pull and do not copy the new version over the folder.
    as the new one - skip; same as the old one - replace. Compare a skill as a whole
    folder.
    The old archive and I have it but the new one does not - the base dropped it: ask
-   whether to delete it (except .claude/vault-config.md: step 5 handles it).
+   whether to delete it (except .claude/vault-config.md: steps 5 and 10 handle it).
    Replace without asking, even if different, only these: main.js and manifest.json of
    tasks-mover, skills/Skills list.md (add my own skills back to it and remove the ones
    I do not have after the update), and the manifests in the *-plugin folders (the ones named obsidian-agent-workspace). Replace those
@@ -90,9 +90,10 @@ Do not use git pull and do not copy the new version over the folder.
    can be started over.
    Show me everything else that differs and ask (skills: see step 6). A skill or
    snippet that is not in the old archive but that I already have may be mine.
-5. If .claude/vault-config.md exists, move it to .workspace/vault-config.md without
-   changing values. If there is already a file there, show me both and ask. No old
-   file - skip this step.
+5. If .claude/vault-config.md exists, copy it to .workspace/vault-config.md without
+   changing values; keep the old file for now, step 10 decides its fate. If
+   .workspace/ already has the file, show me both and ask. No old file - skip this
+   step.
 6. Write my changes to built-in skills into .workspace/skill-overrides.md, one section
    ## <skill> each; for first-task-do keep rules about choosing the task in
    ## first-task-do and move rules about working on it into ## task-prepare. The version
@@ -105,6 +106,9 @@ Do not use git pull and do not copy the new version over the folder.
    built-in one, offer to rename both the folder of mine and name: in its SKILL.md, and
    only then install the built-in. If I refuse, keep mine, do not install the built-in
    and tell me so.
+   If I refuse to replace a built-in skill that has my changes, keep it, but add to
+   its folder the files of the new version that I do not have, and tell me: this
+   skill does not read skill-overrides.md, my changes work from the skill itself.
 7. Add to my CLAUDE.md, from the new version, the sections "Переопределения встроенных
    скиллов" and "Обновление workspace" and the new skills in the list. If such a
    section already exists and differs, show me both and ask.
@@ -124,9 +128,12 @@ Do not use git pull and do not copy the new version over the folder.
 10. Compare tasks*.md, Log/, Notes/ with the copy: there must be no changes, otherwise
     stop and show me. If there is a copy of vault-connect in my home folder, offer to
     install it again with the same name and vault path: updating the vault does not
-    reach it. As the very last action replace the manifests from step 4,
-    .claude-plugin/plugin.json after all the others. Tell me what changed and how to
-    roll back.
+    reach it. Delete the old .claude/vault-config.md only if all built-in skills now
+    come from the new version: the old ones read only that file. If I refused to
+    replace any built-in skill, do not touch the manifests and tell me the update can
+    be repeated once I decide. Otherwise, as the very last action replace the
+    manifests from step 4, .claude-plugin/plugin.json after all the others. Tell me
+    what changed and how to roll back.
 ```
 
 After this update (and in a workspace installed from 0.5.0 or newer) the phrase "update the workspace" is enough: the agent takes the instructions from the latest release and asks before changing anything.
