@@ -50,15 +50,21 @@ Explain in plain words. My tasks, notes and settings must survive.
 Do not use git pull and do not copy the new version over the folder.
 
 0. Change nothing yet and tell me: the OS; where the folder lives; which agent you
-   are; whether there is .git and skills/; the version in .claude-plugin/plugin.json;
-   where you see the skills from; whether there is a copy of vault-connect in my home
-   folder. Name the version you are updating to and where this text came from. Ask
-   what I changed myself. Wait for my answer.
+   are; whether there is .git; where you see the built-in skills from and where their
+   files are; the installed version (from .claude-plugin/plugin.json or from the
+   plugin; ask if you cannot tell); whether there is a copy of vault-connect in my home
+   folder. Name the version you are updating to and where this text came from. Ask what
+   I changed myself. Start only after I explicitly agree.
+   Stop and tell me if the installed version is newer (never downgrade) or the same
+   (nothing to update), or if the push URL of origin points to
+   popstas/obsidian-agent-workspace: that is the development checkout of the base.
    If the built-in skills come from the plugin on GitHub and are not in this folder:
-   name the installed plugin version; do step 1; download the archive of the new
-   version; update the plugin and check that its version is not lower than the new one;
-   do steps 5 and 7, and from step 10 only the comparison with the copy. Steps 3, 4,
-   6, 8 and 9 are not needed.
+   the same plugin version is no reason to stop here;
+   do step 1; download the archive of the new version; update the plugin and check that
+   its version is not lower than the new one; do steps 5, 7 and 10 (without the
+   manifests). Steps 3, 4, 6, 8 and 9 are not needed.
+   If the built-in skills live in another folder (for example a real .claude/skills
+   directory), compare and update them there, do not create a second copy in skills/.
 1. Ask me to close Obsidian. Copy the whole folder next to it, with the date in the
    name, and check the copy.
 2. Download the zip archives of my old version and of the new one into a temporary
@@ -71,6 +77,8 @@ Do not use git pull and do not copy the new version over the folder.
    add it; I don't have it but the old archive does - I may have deleted it, ask; same
    as the new one - skip; same as the old one - replace. Compare a skill as a whole
    folder.
+   The old archive and I have it but the new one does not - the base dropped it: ask
+   whether to delete it.
    Replace without asking, even if different, only these: main.js and manifest.json of
    tasks-mover, skills/Skills list.md (add my own skills back to it and remove the ones
    I do not have after the update), and the manifests in the *-plugin folders (the ones named obsidian-agent-workspace). Replace those
@@ -103,9 +111,10 @@ Do not use git pull and do not copy the new version over the folder.
    already exists, do not delete or replace it, show me and ask. If skills show up
    twice, remove the link you added: only the link itself, without rm -r or
    Remove-Item -Recurse, or the skills themselves may be erased.
-10. Replace the manifests from step 4. Compare tasks*.md, Log/, Notes/ with the copy:
-    there must be no changes. If there is a copy of vault-connect in my home folder,
-    offer to install it again: updating the vault does not reach it. Tell me what
+10. Compare tasks*.md, Log/, Notes/ with the copy: there must be no changes, otherwise
+    stop and show me. If there is a copy of vault-connect in my home folder, offer to
+    install it again with the same name and vault path: updating the vault does not
+    reach it. As the very last action replace the manifests from step 4. Tell me what
     changed and how to roll back.
 ```
 
