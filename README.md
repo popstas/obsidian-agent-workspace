@@ -85,7 +85,8 @@ Do not use git pull and do not copy the new version over the folder.
    whether to delete it (except .claude/vault-config.md: step 5 handles it).
    Replace without asking, even if different, only these: main.js and manifest.json of
    tasks-mover, skills/Skills list.md (add my own skills back to it and remove the ones
-   I do not have after the update), and the manifests in the *-plugin folders (the ones named obsidian-agent-workspace). Replace those
+   I do not have after the update), and the manifests in the *-plugin folders (the ones named obsidian-agent-workspace)
+   together with package.json. Replace those
    manifests last, in step 10: while they carry the old version, an interrupted update
    can be started over.
    Show me everything else that differs and ask (skills: see step 6). A skill or

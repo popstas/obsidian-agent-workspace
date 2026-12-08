@@ -17,15 +17,15 @@
   "setupDocs": [
     {
       "path": "README.md",
-      "sha256": "dab67fca333245e42d6a3b046fd28fb8a02e102f3a54d2e54d42226186f40203"
+      "sha256": "a49f43cca965788909841cb7c785d0375b29604e030f89b36275c8a688609ddd"
     },
     {
       "path": "README_ru.md",
-      "sha256": "55c847bcf20da511b0dfc88008111be43da62bd54d654ee4f6c6e6a8860e50b9"
+      "sha256": "f14412d136f58c0b4981605d061c1c96986327ee7e48b74732adc881117aa647"
     },
     {
       "path": "INTEGRATION.md",
-      "sha256": "17eb73d1e63316f65ef188e66f7df3e8d433f1801ff61f76590ee7b353321e94"
+      "sha256": "3788308f7a90a949ddf9b2be091cd83c2956035e2a5e2ad676e69959c84a979f"
     },
     {
       "path": "CONTRIBUTING.md",
