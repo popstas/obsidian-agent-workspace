@@ -54,8 +54,11 @@ Do not use git pull and do not copy the new version over the folder.
    where you see the skills from; whether there is a copy of vault-connect in my home
    folder. Name the version you are updating to and where this text came from. Ask
    what I changed myself. Wait for my answer.
-   If there is no skills/ folder here (only the plugin was installed): do step 1,
-   update the plugin, then steps 2, 5, 7 and 10.
+   If the built-in skills come from the plugin on GitHub and are not in this folder:
+   name the installed plugin version; do step 1; download the archive of the new
+   version; update the plugin and check that its version is not lower than the new one;
+   do steps 5 and 7, and from step 10 only the comparison with the copy. Steps 3, 4,
+   6, 8 and 9 are not needed.
 1. Ask me to close Obsidian. Copy the whole folder next to it, with the date in the
    name, and check the copy.
 2. Download the zip archives of my old version and of the new one into a temporary
@@ -64,19 +67,26 @@ Do not use git pull and do not copy the new version over the folder.
    Notes/, files/, .workspace/, CLAUDE.md, .obsidian settings (except tasks-mover and
    snippets), .claude/settings.json, demo-content-delete, demo-manifest.json, tests/,
    .github/, README*, INTEGRATION.md, CONTRIBUTING.md, CHANGELOG.md.
-4. Compare the rest (ignoring CRLF and BOM): I don't have it - add it; same as the
-   new one - skip; same as the old one - replace. Compare a skill as a whole folder.
+4. Compare the rest (ignoring CRLF and BOM): neither I nor the old archive has it -
+   add it; I don't have it but the old archive does - I may have deleted it, ask; same
+   as the new one - skip; same as the old one - replace. Compare a skill as a whole
+   folder.
    Replace without asking, even if different, only these: main.js and manifest.json of
-   tasks-mover, skills/Skills list.md (add my own skills back to it), and the manifests
-   in the *-plugin folders (the ones named obsidian-agent-workspace). Replace those
+   tasks-mover, skills/Skills list.md (add my own skills back to it and remove the ones
+   I do not have after the update), and the manifests in the *-plugin folders (the ones named obsidian-agent-workspace). Replace those
    manifests last, in step 10: while they carry the old version, an interrupted update
    can be started over.
    Show me everything else that differs and ask (skills: see step 6). A skill or
    snippet that is not in the old archive but that I already have may be mine.
-5. Move .claude/vault-config.md to .workspace/vault-config.md without changing values.
-   If there is already a file there, show me both and ask.
+5. If .claude/vault-config.md exists, move it to .workspace/vault-config.md without
+   changing values. If there is already a file there, show me both and ask. No old
+   file - skip this step.
 6. Write my changes to built-in skills into .workspace/skill-overrides.md, one section
-   ## <skill> each; changes to first-task-do go into ## task-prepare. Show me the file
+   ## <skill> each; for first-task-do keep rules about choosing the task in
+   ## first-task-do and move rules about working on it into ## task-prepare. The version
+   number does not pin down the exact old base: a difference that the new version
+   already has is a change of the base itself, do not record it; if you are not sure a
+   change is mine, ask. Show me the file
    and replace the skills with the new ones after I agree. Do not erase existing
    sections. Leave my own skills alone; if one of mine has the name of a built-in one,
    offer to rename mine and only then install the built-in.

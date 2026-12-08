@@ -359,4 +359,9 @@ test('промпт обновления совпадает в README и INTEGRAT
   assert.equal(block('INTEGRATION.md', 'Обнови это рабочее пространство до'), ru);
   const version = (s) => s.match(/\d+\.\d+\.\d+/)[0];
   assert.equal(version(block('README.md', 'Update this workspace to')), version(ru));
+  // Впереди package.json номер быть может (релиз ещё не выпущен), позади — нет:
+  // иначе release.mjs выпустит версию, чей промпт зовёт на прошлую.
+  const released = JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8')).version;
+  assert.ok(version(ru).localeCompare(released, 'en', { numeric: true }) >= 0,
+    `промпт обновления зовёт на ${version(ru)}, а выпускается ${released}`);
 });
