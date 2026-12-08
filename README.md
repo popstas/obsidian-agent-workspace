@@ -60,9 +60,10 @@ Do not use git pull and do not copy the new version over the folder.
    popstas/obsidian-agent-workspace: that is the development checkout of the base.
    If the built-in skills come from the plugin on GitHub and are not in this folder:
    the same plugin version is no reason to stop here;
-   do step 1; download the archive of the new version; update the plugin and check that
-   its version is not lower than the new one; do steps 5, 7 and 10 (without the
-   manifests). Steps 3, 4, 6, 8 and 9 are not needed.
+   do steps 1 and 2; update the plugin and check that its version is not lower than the
+   new one; update by step 4 the base files that were copied into this folder by hand
+   (tasks-mover, snippets, hooks and the counter in .claude/), add no new ones; do
+   steps 5, 7 and 10 (without the manifests). Steps 3, 6, 8 and 9 are not needed.
    If the built-in skills live in another folder (for example a real .claude/skills
    directory), compare and update them there, do not create a second copy in skills/.
 1. Ask me to close Obsidian. Copy the whole folder next to it, with the date in the
@@ -78,7 +79,7 @@ Do not use git pull and do not copy the new version over the folder.
    as the new one - skip; same as the old one - replace. Compare a skill as a whole
    folder.
    The old archive and I have it but the new one does not - the base dropped it: ask
-   whether to delete it.
+   whether to delete it (except .claude/vault-config.md: step 5 handles it).
    Replace without asking, even if different, only these: main.js and manifest.json of
    tasks-mover, skills/Skills list.md (add my own skills back to it and remove the ones
    I do not have after the update), and the manifests in the *-plugin folders (the ones named obsidian-agent-workspace). Replace those
@@ -106,7 +107,8 @@ Do not use git pull and do not copy the new version over the folder.
    CONTRIBUTING.md. Anything that differs from both archives, show me first: it may
    be mine.
 9. Ask me to open a new session and check that task-prepare is visible. If not: in
-   Codex create a link .agents/skills to skills/, in Claude .claude/skills to skills/
+   Codex create a link .agents/skills to the built-in skills folder found in step 0 (usually
+   skills/), in Claude .claude/skills to the same folder
    (symlink on Mac and Linux, junction on Windows, local disk only). If that folder
    already exists, do not delete or replace it, show me and ask. If skills show up
    twice, remove the link you added: only the link itself, without rm -r or
@@ -114,8 +116,9 @@ Do not use git pull and do not copy the new version over the folder.
 10. Compare tasks*.md, Log/, Notes/ with the copy: there must be no changes, otherwise
     stop and show me. If there is a copy of vault-connect in my home folder, offer to
     install it again with the same name and vault path: updating the vault does not
-    reach it. As the very last action replace the manifests from step 4. Tell me what
-    changed and how to roll back.
+    reach it. As the very last action replace the manifests from step 4,
+    .claude-plugin/plugin.json after all the others. Tell me what changed and how to
+    roll back.
 ```
 
 After this update (and in a workspace installed from 0.5.0 or newer) the phrase "update the workspace" is enough: the agent takes the instructions from the latest release and asks before changing anything.

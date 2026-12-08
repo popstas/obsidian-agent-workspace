@@ -366,5 +366,8 @@ test('промпт обновления совпадает в README и INTEGRAT
     `промпт обновления зовёт на ${version(ru)}, а выпускается ${released}`);
   // На теге (release.yml гоняет тесты) — только точное совпадение: архива
   // будущей версии ещё нет.
-  if (process.env.GITHUB_REF_TYPE === 'tag') assert.equal(version(ru), released);
+  if (process.env.GITHUB_REF_TYPE === 'tag') {
+    assert.equal(version(ru), released);
+    assert.equal(process.env.GITHUB_REF_NAME, `v${released}`);
+  }
 });
