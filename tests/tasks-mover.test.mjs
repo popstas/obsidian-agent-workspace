@@ -171,6 +171,28 @@ test('tasks-mover: copyToMain — нет Сделал: после маркера
   assert.deepEqual(copyToMain(bare, 0).lines, ['## Главное', '- B', '', '- B']);
 });
 
+// ---- свёрнутость при переносе ------------------------------------------------
+
+const foldsInBlock = (...a) => JSON.parse(JSON.stringify(plugin.foldsInBlock(...a)));
+const foldInfoAfterInsert = (...a) => JSON.parse(JSON.stringify(plugin.foldInfoAfterInsert(...a)));
+
+test('tasks-mover: foldsInBlock — складки блока относительно его начала', () => {
+  const folds = [{ from: 0, to: 20 }, { from: 2, to: 4 }, { from: 5, to: 9 }, { from: 6, to: 7 }, { from: 10, to: 12 }];
+  assert.deepEqual(foldsInBlock(folds, 5, 10), [{ from: 0, to: 4 }, { from: 1, to: 2 }], 'соседи и заголовок не берутся');
+  assert.deepEqual(foldsInBlock([{ from: 5, to: 11 }], 5, 10), [{ from: 0, to: 4 }], 'хвост за блоком обрезан');
+  assert.deepEqual(foldsInBlock(folds, 13, 15), [], 'развёрнутая задача');
+});
+
+test('tasks-mover: foldInfoAfterInsert — старые складки сдвинуты, новая добавлена', () => {
+  const info = { folds: [{ from: 0, to: 9 }, { from: 1, to: 3 }, { from: 4, to: 6 }], lines: 10 };
+  assert.deepEqual(foldInfoAfterInsert(info, 10, 4, 2, [{ from: 0, to: 1 }]), {
+    folds: [{ from: 0, to: 11 }, { from: 1, to: 3 }, { from: 4, to: 5 }, { from: 6, to: 8 }],
+    lines: 12,
+  });
+  assert.deepEqual(foldInfoAfterInsert(null, 10, 4, 2, [{ from: 0, to: 1 }]), { folds: [{ from: 4, to: 5 }], lines: 12 });
+  assert.deepEqual(foldInfoAfterInsert({ ...info, lines: 11 }, 10, 4, 2, []), { folds: [], lines: 12 }, 'устаревшая запись');
+});
+
 // ---- «Сделать задачу» ---------------------------------------------------------
 
 const { isOpenTopTask, findTaskSession, taskDoPrompt } = plugin;

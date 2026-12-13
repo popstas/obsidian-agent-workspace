@@ -10,7 +10,8 @@ const {
 // externals. Guarded so a missing module degrades gracefully instead of
 // breaking the whole plugin load.
 let foldEffect = null;
-try { foldEffect = require('@codemirror/language').foldEffect; } catch (e) { /* noop */ }
+let foldedRanges = null;
+try { ({ foldEffect, foldedRanges } = require('@codemirror/language')); } catch (e) { /* noop */ }
 let cmView = null;
 try { cmView = require('@codemirror/view'); } catch (e) { /* noop */ }
 let cmState = null;
@@ -210,9 +211,78 @@ function addMoveItems(plugin, menu, editor, file, block) {
   }
 }
 
+// ---- keep folds across a move ----------------------------------------------
+
+// Folds are passed around as Obsidian stores them: 0-based { from, to } lines,
+// the fold running from the end of line `from` to the end of line `to`.
+
+// Folds inside the block (the task itself and its nested items), as lines
+// relative to the block start. A fold reaching past the block is cut to it.
+function foldsInBlock(folds, startLine, endLine) {
+  return folds
+    .filter(f => f.from >= startLine && f.from < endLine)
+    .map(f => ({ from: f.from - startLine, to: Math.min(f.to, endLine - 1) - startLine }))
+    .filter(f => f.to > f.from);
+}
+
+// Stored fold info of a file after `count` lines were inserted at line `idx`:
+// old folds shifted, the block's own added. `info` is what foldManager.load
+// returned; a record for another line count is stale — Obsidian ignores it, so
+// its folds are dropped here too.
+function foldInfoAfterInsert(info, oldLines, idx, count, blockFolds) {
+  const old = info && info.lines === oldLines ? info.folds : [];
+  return {
+    folds: old
+      .map(f => ({
+        from: f.from >= idx ? f.from + count : f.from,
+        to: f.to >= idx ? f.to + count : f.to,
+      }))
+      .concat(blockFolds.map(f => ({ from: f.from + idx, to: f.to + idx })))
+      .sort((a, b) => a.from - b.from),
+    lines: oldLines + count,
+  };
+}
+
+function editorFolds(editor) {
+  if (!editor.cm || !foldedRanges) return [];
+  const folds = [];
+  for (const it = foldedRanges(editor.cm.state).iter(); it.value; it.next()) {
+    folds.push({ from: editor.offsetToPos(it.from).line, to: editor.offsetToPos(it.to).line });
+  }
+  return folds;
+}
+
+// Fold the block's folds again, the block now starting at line `at`.
+function restoreFolds(editor, folds, at) {
+  if (!editor.cm || !foldEffect) return;
+  const eol = line => editor.posToOffset({ line, ch: editor.getLine(line).length });
+  dispatchFolds(editor, folds.map(f => ({ from: eol(at + f.from), to: eol(at + f.to) })));
+}
+
+// The target file may be open in other panes. Obsidian reloads them from disk
+// on its own time, so wait for the new text before folding (up to 3 s).
+function restoreFoldsInOpenViews(app, file, folds, at, blockLines) {
+  if (!folds.length) return;
+  for (const leaf of app.workspace.getLeavesOfType('markdown')) {
+    const { view } = leaf;
+    const editor = view.file === file && view.editor;
+    if (!editor || !editor.cm) continue;
+    let tries = 30;
+    const attempt = () => {
+      if (view.file !== file) return; // the pane has moved on to another note
+      if (blockLines.every((l, i) => at + i < editor.lineCount() && editor.getLine(at + i) === l)) {
+        restoreFolds(editor, folds, at);
+      } else if (--tries > 0) window.setTimeout(attempt, 100);
+    };
+    attempt();
+  }
+}
+
 // ---- the move --------------------------------------------------------------
 
 async function moveBlock(plugin, editor, srcFile, block, targetPath, positionKey) {
+  const folds = foldsInBlock(editorFolds(editor), block.startLine, block.endLine);
+
   // remove the block from the source editor (keeps undo + scroll)
   const total = editor.lineCount();
   let from = { line: block.startLine, ch: 0 };
@@ -235,18 +305,28 @@ async function moveBlock(plugin, editor, srcFile, block, targetPath, positionKey
     if (idx > lastLine) {
       const end = { line: lastLine, ch: editor.getLine(lastLine).length };
       editor.replaceRange('\n' + block.text.replace(/\n$/, ''), end);
+      restoreFolds(editor, folds, lastLine + 1);
     } else {
       editor.replaceRange(block.text, { line: idx, ch: 0 });
+      restoreFolds(editor, folds, idx);
     }
   } else {
     const tf = plugin.app.vault.getAbstractFileByPath(targetPath);
     if (!tf) { new Notice(`Move failed: ${targetPath} not found`); return; }
+    const blockLines = block.text.replace(/\n$/, '').split('\n');
+    const foldManager = plugin.app.foldManager; // not in the public API
+    let idx;
     await plugin.app.vault.process(tf, data => {
       const lines = data.split('\n');
-      const idx = findInsert(lines, targetPath, positionKey);
-      lines.splice(idx, 0, ...block.text.replace(/\n$/, '').split('\n'));
+      idx = findInsert(lines, targetPath, positionKey);
+      // for a closed file: Obsidian applies the stored folds when it opens it
+      if (foldManager) {
+        foldManager.save(tf, foldInfoAfterInsert(foldManager.load(tf), lines.length, idx, blockLines.length, folds));
+      }
+      lines.splice(idx, 0, ...blockLines);
       return lines.join('\n');
     });
+    restoreFoldsInOpenViews(plugin.app, tf, folds, idx, blockLines);
   }
 
   new Notice(`Moved to ${targetPath} (${positionKey})`);
@@ -1089,6 +1169,8 @@ module.exports.parseSessionText = parseSessionText;
 module.exports.isReportFile = isReportFile;
 module.exports.moveTaskMode = moveTaskMode;
 module.exports.copyToMain = copyToMain;
+module.exports.foldsInBlock = foldsInBlock;
+module.exports.foldInfoAfterInsert = foldInfoAfterInsert;
 module.exports.isOpenTopTask = isOpenTopTask;
 module.exports.findTaskSession = findTaskSession;
 module.exports.taskDoPrompt = taskDoPrompt;
