@@ -457,6 +457,7 @@ const TASK_DO_MODES = [
   { id: 'simple', title: 'Простая задача', suffix: ' - делай, /session-rename, /sess2task' },
   { id: 'complex', title: 'Сложная задача', suffix: ' - делай, /head-session /task-prepare, /sess2task' },
   { id: 'autopilot', title: 'Автопилот', suffix: ' - делай, /head-session ap, /sess2task' },
+  { id: 'brainstorm-autopilot', title: 'Brainstorming + Автопилот', suffix: ' - делай, /brainstorming, /head-session ap, /sess2task' },
 ];
 
 // An open (`- [ ] `) task at indent 0 — subtasks and done tasks do not count.
