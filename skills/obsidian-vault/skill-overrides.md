@@ -35,7 +35,7 @@ Override не отменяет весь скилл: он заменяет тол
 
 ## Миграция из `.claude/`
 
-Раньше настройки vault жили в `.claude/`. Конфиг переехал: `.claude/vault-config.md` → `.workspace/vault-config.md`; скиллы пока читают старое место как запасное и в финале предлагают `mkdir -p .workspace && git mv .claude/vault-config.md .workspace/`. Файл переопределений сразу живёт в `.workspace/`. Каталог `.workspace/` не исключай из git и Syncthing: он едет вместе с vault.
+Конфиг vault — `.workspace/vault-config.md`. Если в vault есть только `.claude/vault-config.md`, скиллы читают его как запасной и в финале предлагают `mkdir -p .workspace && git mv .claude/vault-config.md .workspace/`. Файл переопределений сразу живёт в `.workspace/`. Каталог `.workspace/` не исключай из git и Syncthing: он едет вместе с vault.
 
 ## Пример
 
