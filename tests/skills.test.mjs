@@ -43,7 +43,7 @@ test('vault-connect в репозитории остаётся шаблоном'
 test('shared-data держит контракт ключа и не затирает настройки', () => {
   const text = readFileSync(join(REPO, 'skills', 'shared-data', 'SKILL.md'), 'utf8');
   for (const s of ['`shared_data`', 'первый существующий путь', '`.claude/settings.local.json`',
-    '`permissions.additionalDirectories`', 'Shared drives', 'Общие диски', 'GoogleDrive-', 'Состав:']) {
+    '`permissions.additionalDirectories`', 'Shared drives', 'Общие диски', 'GoogleDrive-', 'Состав:', '/add-dir']) {
     assert.ok(text.includes(s), `нет: ${s}`);
   }
   assert.match(text, /не перезаписывай/i);
