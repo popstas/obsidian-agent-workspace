@@ -7,7 +7,7 @@ import { REPO, SKILLS_LIST, skillNames, frontmatter, renderSkillsList } from '..
 
 const EXPECTED = [
   'askme', 'close-task', 'decompose', 'demo-content-delete', 'first-task-do',
-  'learn', 'list-tasks', 'monthly-review', 'new-task', 'obsidian-vault',
+  'learn', 'list-tasks', 'monthly-review', 'new-task', 'obsidian-vault', 'shared-data',
   'snoozed-review', 'snoozed-task', 'sync-conflicts', 'task-prepare', 'vault-connect',
   'weekly-report', 'weekly-review', 'worklog',
 ];
@@ -38,4 +38,16 @@ test('vault-connect в репозитории остаётся шаблоном'
     'плейсхолдер пути обязан остаться: на него опирается и гард скилла, и его самоустановка');
   assert.match(text, /^## Установка/m,
     'шаблон обязан объяснять, как поставить себя в user scope агента');
+});
+
+test('shared-data держит контракт ключа и не затирает настройки', () => {
+  const text = readFileSync(join(REPO, 'skills', 'shared-data', 'SKILL.md'), 'utf8');
+  for (const s of ['`shared_data`', 'первый существующий путь', '`.claude/settings.local.json`',
+    '`permissions.additionalDirectories`', 'Shared drives', 'Общие диски', 'GoogleDrive-', 'Состав:']) {
+    assert.ok(text.includes(s), `нет: ${s}`);
+  }
+  assert.match(text, /не перезаписывай/i);
+  assert.match(text, /только для чтения/i);
+  const sample = readFileSync(join(REPO, '.workspace', 'vault-config.md'), 'utf8');
+  assert.ok(sample.includes('`shared_data`'), 'ключа нет в образце vault-config.md');
 });

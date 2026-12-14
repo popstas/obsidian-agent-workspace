@@ -21,7 +21,7 @@
 - Ежедневно: `new-task`, `close-task`, `worklog`, `task-prepare`, `first-task-do`, `list-tasks`, `decompose`
 - Отложенное: `snoozed-task`, `snoozed-review`
 - Ревью: `weekly-review` / `weekly-report`, `monthly-review`
-- Vault: `obsidian-vault`, `learn`, `sync-conflicts` — разобрать конфликтные копии Syncthing с бэкапом
+- Vault: `obsidian-vault`, `learn`, `sync-conflicts` — разобрать конфликтные копии Syncthing с бэкапом, `shared-data` — подключить папку общих данных вне vault (общий диск), только для чтения
 - Диалог: `askme`
 - Из других проектов: `vault-connect` — записать факт, задачу или заметку в этот vault, не выходя из чужого репозитория; ставится копией в user scope агента, см. `INTEGRATION.md`
 - Разово: `demo-content-delete` — убирает демо-контент после адаптации vault, в конце удаляет сам себя. Не вызывай его повторно и не жди, что он останется в списке скиллов.
@@ -32,7 +32,7 @@
 
 Просят изменить поведение встроенного скилла («поменяй, как работает weekly-report», «в этом vault делай иначе») — по умолчанию пиши правило в `.workspace/skill-overrides.md`, раздел `## <скилл>`; файла или раздела нет — создай. Сам `SKILL.md` правь, только если пользователь прямо просит изменить скилл в базе. Порядок: решение в разговоре > override > `SKILL.md`.
 
-Встроенные скиллы: `askme`, `close-task`, `decompose`, `first-task-do`, `learn`, `list-tasks`, `monthly-review`, `new-task`, `obsidian-vault`, `snoozed-review`, `snoozed-task`, `sync-conflicts`, `task-prepare`, `vault-connect`, `weekly-report`, `weekly-review`, `worklog`.
+Встроенные скиллы: `askme`, `close-task`, `decompose`, `first-task-do`, `learn`, `list-tasks`, `monthly-review`, `new-task`, `obsidian-vault`, `shared-data`, `snoozed-review`, `snoozed-task`, `sync-conflicts`, `task-prepare`, `vault-connect`, `weekly-report`, `weekly-review`, `worklog`.
 
 Подробности — `skills/obsidian-vault/skill-overrides.md`.
 

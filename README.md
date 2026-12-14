@@ -44,7 +44,7 @@ For a workspace already set up on version 0.2 or newer. **Never copy the new ver
 Open the agent in your workspace folder and paste this text:
 
 ```text
-Update this workspace to 0.5.1 of the project
+Update this workspace to 0.6.0 of the project
 https://github.com/popstas/obsidian-agent-workspace
 Explain in plain words. My tasks, notes and settings must survive.
 Do not use git pull and do not copy the new version over the folder.
@@ -221,7 +221,7 @@ Draft the deliverable for this task using the related projects.
 
 The agent gathers whatever context it can find, proposes a plan, and separates what it can finish by itself from the steps that need a human.
 
-Commands: `/task-prepare` to research one task and write the findings into a note, `/first-task-do` to do that for the first task on the list, `/decompose` to break one down into steps
+Commands: `/task-prepare` to research one task and write the findings into a note, `/first-task-do` to do that for the first task on the list, `/decompose` to break one down into steps, `/shared-data` to connect a read-only folder of shared data that lives outside the vault (for example a shared Google drive)
 
 ### Record progress
 

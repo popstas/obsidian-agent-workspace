@@ -43,6 +43,10 @@ generated_by: scripts/gen-skills-list.mjs
 
 Use when reading, editing or adding notes in an Obsidian work vault — folder taxonomy, wikilinks, where each note goes, sensitive content.
 
+## shared-data
+
+Подключить к vault папку общих данных только для чтения (общий диск Google, сетевая папка), проверить её или найти в ней ответ — «подключи общие данные», «проверь общие данные», «общий диск не виден».
+
 ## snoozed-review
 
 Разобрать отложенные задачи из `tasks-snoozed.md`, у которых наступила дата `📅`.
