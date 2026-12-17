@@ -13,6 +13,7 @@
     { "id": "obsidian-local-images-plus", "repo": "sergei-korneev/obsidian-local-images-plus", "minVersion": "0.16.4", "enabled": true },
     { "id": "claude-sidebar", "repo": "derek-larson14/obsidian-claude-sidebar", "minVersion": "1.8.16", "enabled": true },
     { "id": "obsidian-excel-to-markdown-table", "repo": "ganesshkumar/obsidian-excel-to-markdown-table", "minVersion": "0.4.0", "enabled": true },
-    { "id": "obsidian-editor-shortcuts", "repo": "timhor/obsidian-editor-shortcuts", "minVersion": "1.14.0", "enabled": true }
+    { "id": "obsidian-editor-shortcuts", "repo": "timhor/obsidian-editor-shortcuts", "minVersion": "1.14.0", "enabled": true },
+    { "id": "focus-existing-tab", "repo": "ChrisDavison/focus-existing-tab", "minVersion": "0.3.0", "enabled": true }
   ]
 }
