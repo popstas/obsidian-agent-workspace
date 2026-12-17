@@ -32,6 +32,10 @@ files/tasks.json
 !.obsidian/plugins/obsidian-icon-folder/
 .obsidian/plugins/obsidian-icon-folder/*
 !.obsidian/plugins/obsidian-icon-folder/data.json
+# focus-existing-tab: искать открытую вкладку только в текущей группе вкладок.
+!.obsidian/plugins/focus-existing-tab/
+.obsidian/plugins/focus-existing-tab/*
+!.obsidian/plugins/focus-existing-tab/data.json
 
 # Приватные рабочие материалы автора (планы/спеки/SDD, рабочий список задач
 # репозитория) — не для публичного репо.

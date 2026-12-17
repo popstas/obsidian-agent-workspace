@@ -34,11 +34,14 @@
 // ---- Obsidian: настройки плагинов, которыми владеет вольт ----
 // Исключения обязаны идти ВЫШЕ общего правила на data.json.
 // file-explorer-plus: что прячем из дерева файлов. obsidian-icon-folder: иконки лестницы.
-// У обоих настройка одинакова на всех машинах — её и нужно распространять.
+// У них настройка одинакова на всех машинах — её и нужно распространять.
 !.obsidian/plugins/file-explorer-plus/data.json
 !**/.obsidian/plugins/file-explorer-plus/data.json
 !.obsidian/plugins/obsidian-icon-folder/data.json
 !**/.obsidian/plugins/obsidian-icon-folder/data.json
+// focus-existing-tab: искать открытую вкладку только в текущей группе вкладок.
+!.obsidian/plugins/focus-existing-tab/data.json
+!**/.obsidian/plugins/focus-existing-tab/data.json
 
 // ---- Obsidian: runtime-состояние плагинов (настройки, индексы, кэши) ----
 // Код плагинов синхронизируется — не переустанавливать же их на каждой машине.
