@@ -117,7 +117,8 @@ Do not use git pull and do not copy the new version over the folder.
    has the name of a built-in one, offer to rename both the folder of mine and name:
    in its SKILL.md, and only then install the built-in. If I refuse, keep mine, do not
    install the built-in and tell me so.
-   If I refuse to replace a built-in skill that has my changes, keep it, do not write
+   If I refuse to replace a built-in skill that has my changes (except renamed ones, see
+   below), keep it, do not write
    a new section for it (my changes work from the skill itself), add to its folder the
    files of the new version that neither I nor the old archive have, and tell me so.
    Renames in this version: task-prepare -> prepare-task, new-task -> create-task
@@ -129,8 +130,8 @@ Do not use git pull and do not copy the new version over the folder.
    Sections ## task-prepare, ## new-task and ## first-task-do that already exist in
    .workspace/skill-overrides.md rename the same way without changing their text. If a
    section with the new name already exists, append both the changes and the renamed
-   section to its end, do not create a second such section. This is not erasing
-   sections. Compare the other files of an old folder the same way: changes in
+   section to its end, do not create a second such section, and do not append again
+   what it already has. This is not erasing sections. Compare the other files of an old folder the same way: changes in
    new-task/references/ go to ## create-task, and my files that are in neither archive
    move to the folder of the new name (from new-task to create-task). Delete the old
    task-prepare and first-task-do folders only after that; replace the new-task folder
