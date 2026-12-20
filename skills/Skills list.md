@@ -43,6 +43,10 @@ generated_by: scripts/gen-skills-list.mjs
 
 Use when reading, editing or adding notes in an Obsidian work vault — folder taxonomy, wikilinks, where each note goes, sensitive content.
 
+## prepare-task
+
+Поднять контекст по задаче перед работой, read-only — факты, план и вопросы в заметку. «Подготовь задачу», «разбери задачу»; /prepare-task all — все неразобранные. Бывший task-prepare.
+
 ## shared-data
 
 Подключить к vault папку общих данных только для чтения (общий диск Google, сетевая папка), проверить её или найти в ней ответ — «подключи общие данные», «проверь общие данные», «общий диск не виден».
@@ -58,10 +62,6 @@ Use when reading, editing or adding notes in an Obsidian work vault — folder t
 ## sync-conflicts
 
 Разобрать конфликтные копии Syncthing (`*.sync-conflict-*`) в вольте или во всех вольтах машины. Используй, когда пользователь пишет /sync-conflicts, «fix conflicts», «resolve sync conflicts», «устрани конфликты», «конфликты синхронизации», или после включения давно не синхронизированного устройства.
-
-## task-prepare
-
-Поднять контекст по задаче перед работой, read-only — факты, план и вопросы в заметку. «Подготовь задачу», «разбери задачу»; /task-prepare all — все неразобранные.
 
 ## vault-connect
 

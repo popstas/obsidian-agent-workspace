@@ -7,8 +7,8 @@ import { REPO, SKILLS_LIST, skillNames, frontmatter, renderSkillsList } from '..
 
 const EXPECTED = [
   'askme', 'close-task', 'decompose', 'demo-content-delete', 'first-task-do',
-  'learn', 'list-tasks', 'monthly-review', 'new-task', 'obsidian-vault', 'shared-data',
-  'snoozed-review', 'snoozed-task', 'sync-conflicts', 'task-prepare', 'vault-connect',
+  'learn', 'list-tasks', 'monthly-review', 'new-task', 'obsidian-vault', 'prepare-task',
+  'shared-data', 'snoozed-review', 'snoozed-task', 'sync-conflicts', 'vault-connect',
   'weekly-report', 'weekly-review', 'worklog',
 ];
 
