@@ -4,6 +4,18 @@
 >
 > Репозиторий до-единичный: breaking changes едут минорным бампом, с пометкой BREAKING под версией, где они случились.
 
+## 0.7.0
+
+
+> **BREAKING.** скиллы task-prepare и first-task-do переименованы в prepare-task и do-task без псевдонимов, new-task стал коротким именем create-task. Обновляйте vault промптом из README: он переносит правки и разделы .workspace/skill-overrides.md под новые имена.
+
+
+### Features
+
+- Focus-existing-tab - переход на уже открытую вкладку вместо дубля
+- Focus-existing-tab ищет открытую вкладку только в текущей группе
+- Prepare-task, create-task, do-task - новые имена скиллов задач (#11)
+
 ## 0.6.0
 
 
