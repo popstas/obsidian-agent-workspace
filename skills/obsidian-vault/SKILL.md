@@ -315,7 +315,8 @@ find . -iname "<target>.md"
 
 ## Связанные скиллы
 
-- `new-task` / `close-task` — открыть/закрыть задачу в `tasks.md`.
+- `create-task` / `close-task` — открыть/закрыть задачу в `tasks.md`.
+- `prepare-task` / `do-task` — разобрать задачу / сделать её в этой сессии.
 - `list-tasks` — утренний обзор открытых задач.
 - `worklog` — запись хода работы в `Log/YYYY/MM/YYYY-MM-DD.md`.
 - `weekly-report` — еженедельный отчёт в `Log/Reports/`.

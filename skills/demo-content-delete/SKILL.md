@@ -110,4 +110,4 @@ grep -rn "INTEGRATION\|\[\[README" --include="*.md" --exclude-dir=skills --exclu
 ## Связанные скиллы
 
 - `obsidian-vault` — конвенции vault, которые останутся после чистки.
-- `new-task`, `worklog` — первое, чем стоит воспользоваться на пустом vault.
+- `create-task`, `worklog` — первое, чем стоит воспользоваться на пустом vault.
