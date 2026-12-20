@@ -18,7 +18,7 @@
 
 Операции с задачами идут через скиллы, а не через ручную правку файлов: они держат лестницу, зеркалирование проектов и логи согласованными. Полный список с описаниями — [[Skills list]].
 
-- Ежедневно: `new-task`, `close-task`, `worklog`, `prepare-task`, `first-task-do`, `list-tasks`, `decompose`
+- Ежедневно: `create-task` (короткое имя - `new-task`), `close-task`, `worklog`, `prepare-task`, `first-task-do`, `list-tasks`, `decompose`
 - Отложенное: `snoozed-task`, `snoozed-review`
 - Ревью: `weekly-review` / `weekly-report`, `monthly-review`
 - Vault: `obsidian-vault`, `learn`, `sync-conflicts` — разобрать конфликтные копии Syncthing с бэкапом, `shared-data` — подключить папку общих данных вне vault (общий диск), только для чтения
@@ -32,7 +32,7 @@
 
 Просят изменить поведение встроенного скилла («поменяй, как работает weekly-report», «в этом vault делай иначе») — по умолчанию пиши правило в `.workspace/skill-overrides.md`, раздел `## <скилл>`; файла или раздела нет — создай. Сам `SKILL.md` правь, только если пользователь прямо просит изменить скилл в базе. Порядок: решение в разговоре > override > `SKILL.md`.
 
-Встроенные скиллы: `askme`, `close-task`, `decompose`, `first-task-do`, `learn`, `list-tasks`, `monthly-review`, `new-task`, `obsidian-vault`, `prepare-task`, `shared-data`, `snoozed-review`, `snoozed-task`, `sync-conflicts`, `vault-connect`, `weekly-report`, `weekly-review`, `worklog`.
+Встроенные скиллы: `askme`, `close-task`, `create-task`, `decompose`, `first-task-do`, `learn`, `list-tasks`, `monthly-review`, `obsidian-vault`, `prepare-task`, `shared-data`, `snoozed-review`, `snoozed-task`, `sync-conflicts`, `vault-connect`, `weekly-report`, `weekly-review`, `worklog`.
 
 Подробности — `skills/obsidian-vault/skill-overrides.md`.
 

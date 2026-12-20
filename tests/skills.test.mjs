@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { REPO, SKILLS_LIST, skillNames, frontmatter, renderSkillsList } from '../scripts/lib/repo.mjs';
 
 const EXPECTED = [
-  'askme', 'close-task', 'decompose', 'demo-content-delete', 'first-task-do',
+  'askme', 'close-task', 'create-task', 'decompose', 'demo-content-delete', 'first-task-do',
   'learn', 'list-tasks', 'monthly-review', 'new-task', 'obsidian-vault', 'prepare-task',
   'shared-data', 'snoozed-review', 'snoozed-task', 'sync-conflicts', 'vault-connect',
   'weekly-report', 'weekly-review', 'worklog',
@@ -30,6 +30,12 @@ test('Skills list.md актуален', () => {
   const onDisk = readFileSync(join(REPO, SKILLS_LIST), 'utf8');
   assert.equal(onDisk, renderSkillsList(),
     'Skills list.md устарел — запусти npm run gen:skills-list');
+});
+
+test('new-task - тонкая ссылка на create-task', () => {
+  const text = readFileSync(join(REPO, 'skills', 'new-task', 'SKILL.md'), 'utf8');
+  assert.match(text, /create-task/);
+  assert.ok(text.split('\n').length < 25, 'new-task должен остаться тонким');
 });
 
 test('vault-connect в репозитории остаётся шаблоном', () => {

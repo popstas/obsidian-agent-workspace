@@ -309,10 +309,11 @@ test('образец конфига лежит в .workspace', () => {
 });
 
 // Переопределения вольта: встроенный скилл (каталог skills/ базы, кроме
-// одноразового demo-content-delete) читает свой раздел в
-// .workspace/skill-overrides.md. Строка одна на все скиллы — её же ищет агент,
-// когда решает, куда записать просьбу «поменяй, как работает скилл».
-const OVERRIDES_EXEMPT = new Set(['demo-content-delete']);
+// одноразового demo-content-delete и тонкого new-task, который целиком отсылает
+// к create-task) читает свой раздел в .workspace/skill-overrides.md. Строка одна
+// на все скиллы — её же ищет агент, когда решает, куда записать просьбу
+// «поменяй, как работает скилл».
+const OVERRIDES_EXEMPT = new Set(['demo-content-delete', 'new-task']);
 const overridesLine = (name) =>
   `Переопределения вольта: прочитай раздел \`## ${name}\` в \`.workspace/skill-overrides.md\`, если он есть. Правила оттуда главнее этого файла. Подробности - \`obsidian-vault/skill-overrides.md\`.`;
 
