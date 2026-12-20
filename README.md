@@ -44,7 +44,7 @@ For a workspace already set up on version 0.2 or newer. **Never copy the new ver
 Open the agent in your workspace folder and paste this text:
 
 ```text
-Update this workspace to 0.6.0 of the project
+Update this workspace to 0.7.0 of the project
 https://github.com/popstas/obsidian-agent-workspace
 Explain in plain words. My tasks, notes and settings must survive.
 Do not use git pull and do not copy the new version over the folder.
@@ -66,7 +66,9 @@ Do not use git pull and do not copy the new version over the folder.
    do steps 1 and 2; update the plugin and check that its version is not lower than the
    new one; update by step 4 the base files that were copied into this folder by hand
    (tasks-mover, snippets, hooks and the counter in .claude/), add no new ones; do
-   steps 5, 7 and 10 (without the manifests). Steps 3, 6, 8 and 9 are not needed.
+   steps 5, 7 and 10 (without the manifests) and, from step 6, the renames: sections in
+   .workspace/skill-overrides.md and old names in my own skills. Steps 3, 8, 9 and the
+   rest of step 6 are not needed.
    If the built-in skills live in another folder (for example a real .claude/skills
    directory), compare and update them there, do not create a second copy in skills/.
 1. Ask me to close Obsidian. Copy the whole folder next to it, with the date and time
@@ -83,7 +85,9 @@ Do not use git pull and do not copy the new version over the folder.
    as the new one - skip; same as the old one - replace. Compare a skill as a whole
    folder.
    The old archive and I have it but the new one does not - the base dropped it: ask
-   whether to delete it (except .claude/vault-config.md: step 5 handles it).
+   whether to delete it (except .claude/vault-config.md: step 5 handles it, and files in
+   the folders of the renamed skills task-prepare, new-task, first-task-do: step 6
+   handles them).
    Replace without asking, even if different, only these: main.js and manifest.json of
    tasks-mover, skills/Skills list.md (add my own skills back to it and remove the ones
    I do not have after the update), and the manifests in the *-plugin folders (the ones named obsidian-agent-workspace)
@@ -97,8 +101,7 @@ Do not use git pull and do not copy the new version over the folder.
    there, show me both and ask. No old file, or any built-in skill stayed old (step 6) -
    skip this step: old skills read only .claude/, new ones read both places.
 6. Prepare my changes to built-in skills for .workspace/skill-overrides.md, one section
-   ## <skill> each; for first-task-do keep rules about choosing the task in
-   ## first-task-do and move rules about working on it into ## task-prepare.
+   ## <skill> each.
    My change is how my file differs from the old archive; describe in the section how
    it is in mine. Compare the whole SKILL.md, including the description in its
    header. Swapped examples alone (names, projects, services) are not a rule, do not
@@ -114,19 +117,41 @@ Do not use git pull and do not copy the new version over the folder.
    has the name of a built-in one, offer to rename both the folder of mine and name:
    in its SKILL.md, and only then install the built-in. If I refuse, keep mine, do not
    install the built-in and tell me so.
-   If I refuse to replace a built-in skill that has my changes, keep it, do not write
+   If I refuse to replace a built-in skill that has my changes (except renamed ones, see
+   below), keep it, do not write
    a new section for it (my changes work from the skill itself), add to its folder the
    files of the new version that neither I nor the old archive have, and tell me so.
+   Renames in this version: task-prepare -> prepare-task, new-task -> create-task
+   (new-task stays as a short name for create-task), first-task-do -> do-task. Look for
+   my changes in an old skill against its old name in the old archive, and record them
+   in the section of the new name: ## prepare-task, ## create-task, ## do-task.
+   first-task-do goes into ## do-task as a whole, do not split it by meaning: do-task
+   now both picks the task and takes it to the work; show me anything doubtful and ask.
+   Sections ## task-prepare, ## new-task and ## first-task-do that already exist in
+   .workspace/skill-overrides.md rename the same way without changing their text. If a
+   section with the new name already exists, append both the changes and the renamed
+   section to its end, do not create a second such section, and do not append again
+   what it already has. This is not erasing sections. Compare the other files of an old folder the same way: changes in
+   new-task/references/ go to ## create-task, and my files that are in neither archive
+   move to the folder of the new name (from new-task to create-task). Delete the old
+   task-prepare and first-task-do folders only after that; replace the new-task folder
+   with the new one. If I refuse to replace a renamed skill that has my changes, keep
+   the old folder and the section of the old name as they are, but still record the
+   changes and a copy of that section in the section of the new name; install the new
+   skill (other skills and the tasks-mover menu call it) and tell me that both are
+   visible and that the old one counts as not updated (steps 5 and 10). Show me old
+   names in my own skills and offer to replace them.
 7. Add to my CLAUDE.md, from the new version, the sections "Переопределения встроенных
-   скиллов" and "Обновление workspace" and the new skills in the list. If such a
-   section already exists and differs, show me both and ask.
+   скиллов" and "Обновление workspace" and the new skills in the list, and replace the
+   old names from step 6 in it with the new ones. If such a section already exists and
+   differs, show me both and ask.
 8. Offer to delete (they stay in the copy from step 1): demo-content-delete,
    demo-manifest.json, tests/, .github/, .githooks/, README*, INTEGRATION.md,
    CONTRIBUTING.md. Anything that differs from both archives, show me first: it may
    be mine. Warn me: once README and INTEGRATION.md are deleted, the links to them in
    my tasks.md stop opening.
 9. Ask me to open a new session, keep this one open, and come back here to say whether
-   task-prepare is visible. If not: in
+   prepare-task is visible. If not: in
    Codex create a link .agents/skills to the built-in skills folder found in step 0 (usually
    skills/), in Claude .claude/skills to the same folder
    (symlink on Mac and Linux, junction on Windows, local disk only). If that folder
@@ -155,7 +180,7 @@ Agent Workspace is the main workspace an AI agent looks at to see your tasks, pr
 
 You talk to the agent in plain language. There are no commands to memorize, no file names to learn, no internals to understand: just ask it to show your tasks, add a new one, start working, record what happened, or put together a report.
 
-Memorizing the commands is optional, but it pays off: `/n` + Tab is faster to type than "Add a task". Every section below names the command that does the same thing — use whichever form is quicker in the moment.
+Memorizing the commands is optional, but it pays off: `/cre` + Tab is faster to type than "Add a task". Every section below names the command that does the same thing — use whichever form is quicker in the moment.
 
 ## How to use it
 
@@ -201,7 +226,7 @@ Put it in future tasks.
 Snooze it until September.
 ```
 
-Commands: `/new-task` (worth following with `/task-prepare`, which researches the task while it waits its turn), or `/snoozed-task` for one that waits until a given date
+Commands: `/create-task` (`/new-task` works too; worth following with `/prepare-task`, which researches the task while it waits its turn), or `/snoozed-task` for one that waits until a given date
 
 ### Work on a task
 
@@ -221,7 +246,7 @@ Draft the deliverable for this task using the related projects.
 
 The agent gathers whatever context it can find, proposes a plan, and separates what it can finish by itself from the steps that need a human.
 
-Commands: `/task-prepare` to research one task and write the findings into a note, `/first-task-do` to do that for the first task on the list, `/decompose` to break one down into steps, `/shared-data` to connect a read-only folder of shared data that lives outside the vault (for example a shared Google drive)
+Commands: `/prepare-task` to research one task and write the findings into a note, `/do-task` to take a task (the first on the list if none is named) through research to the work itself, `/decompose` to break one down into steps, `/shared-data` to connect a read-only folder of shared data that lives outside the vault (for example a shared Google drive)
 
 ### Record progress
 
@@ -266,7 +291,7 @@ Command: `/close-task`
 4. Write meaningful progress into the daily log.
 5. Close finished tasks with a short summary.
 
-As commands: `/list-tasks` → `/task-prepare` (or `/first-task-do`) → `/worklog` → `/close-task`
+As commands: `/list-tasks` → `/prepare-task` (or `/do-task`) → `/worklog` → `/close-task`
 
 ### Every week
 
@@ -523,11 +548,11 @@ A skill is a set of instructions that tells the agent how to carry out a repeate
 
 Every skill is a slash command named after itself:
 
-* `/new-task` to add a task, `/close-task` to close one;
+* `/create-task` to add a task (`/new-task` works too), `/close-task` to close one;
 * `/worklog` to record progress in the daily log;
 * `/list-tasks` to sort out the day's work;
-* `/task-prepare` to research a task before doing it, `/task-prepare all` for every task not researched yet;
-* `/first-task-do` to start the first task on the list;
+* `/prepare-task` to research a task before doing it, `/prepare-task all` for every task not researched yet;
+* `/do-task` to do a task in this session, the first on the list if none is named;
 * `/decompose` to break a large task into steps;
 * `/snoozed-task` and `/snoozed-review` to snooze a task and to go through the ones that came due;
 * `/weekly-report` and `/weekly-review` for the weekly report and the weekly review;
@@ -542,7 +567,7 @@ Log my progress.
 Run the weekly review.
 ```
 
-But when you do remember the name, the slash command is faster: `/n` + Tab completes it, and the task text can follow right after — `/new-task draft the client proposal`.
+But when you do remember the name, the slash command is faster: `/cre` + Tab completes it, and the task text can follow right after — `/create-task draft the client proposal`.
 
 Skills can be adapted to how a particular person or company works: folder names, project types, the services you use, and your reporting format.
 
@@ -559,8 +584,8 @@ If you're reading this README inside Obsidian, an agent is most likely already s
 Once setup is done:
 
 1. Ask: `What's on my plate?` (`/list-tasks`)
-2. Add one real task from your actual work (`/new-task`).
-3. Have the agent start working on it (`/first-task-do`).
+2. Add one real task from your actual work (`/create-task`).
+3. Have the agent start working on it (`/do-task`).
 4. Capture the first result in the daily log (`/worklog`).
 5. At the end of the week, put together the report and run the weekly review (`/weekly-report`, `/weekly-review`).
 

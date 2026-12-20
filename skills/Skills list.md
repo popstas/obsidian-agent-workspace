@@ -11,6 +11,10 @@ generated_by: scripts/gen-skills-list.mjs
 
 Закрыть задачу в `tasks.md` и записать итог в дневной лог — «закрой задачу», «задача сделана», или пользователь сообщает итог сделанной задачи.
 
+## create-task
+
+Добавить новую задачу в `tasks.md` — «добавь задачу», «запиши задачу», или прислан текст задачи, часто со ссылкой. Отложить на потом — snoozed-task.
+
 ## decompose
 
 Разбить задачи на подзадачи и отделить то, что агент сделает сам, от того, где нужен человек — «декомпозируй», «что из этого ты можешь сам».
@@ -19,9 +23,9 @@ generated_by: scripts/gen-skills-list.mjs
 
 Удалить демо-контент свежеразвёрнутого vault по `demo-manifest.json`, а затем и сам скилл — «удали демо», или когда адаптация по INTEGRATION.md завершена.
 
-## first-task-do
+## do-task
 
-Взять первую открытую задачу из `tasks.md` и начать по ней работу — «возьми первую задачу». Первый этап read-only.
+Сделать задачу из `tasks.md` в этой сессии - названную или первую открытую. «Делай <задача>», «сделай задачу», «возьми первую задачу», /do-task. Только разбор без работы - prepare-task.
 
 ## learn
 
@@ -37,11 +41,15 @@ generated_by: scripts/gen-skills-list.mjs
 
 ## new-task
 
-Добавить новую задачу в `tasks.md` — «добавь задачу», «запиши задачу», или прислан текст задачи, часто со ссылкой. Отложить на потом — snoozed-task.
+То же, что create-task, - добавить новую задачу в `tasks.md`. «Добавь задачу», «запиши задачу», или прислан текст задачи, часто со ссылкой. Отложить на потом - snoozed-task.
 
 ## obsidian-vault
 
 Use when reading, editing or adding notes in an Obsidian work vault — folder taxonomy, wikilinks, where each note goes, sensitive content.
+
+## prepare-task
+
+Поднять контекст по задаче перед работой, read-only — факты, план и вопросы в заметку. «Подготовь задачу», «разбери задачу»; /prepare-task all — все неразобранные. Бывший task-prepare.
 
 ## shared-data
 
@@ -58,10 +66,6 @@ Use when reading, editing or adding notes in an Obsidian work vault — folder t
 ## sync-conflicts
 
 Разобрать конфликтные копии Syncthing (`*.sync-conflict-*`) в вольте или во всех вольтах машины. Используй, когда пользователь пишет /sync-conflicts, «fix conflicts», «resolve sync conflicts», «устрани конфликты», «конфликты синхронизации», или после включения давно не синхронизированного устройства.
-
-## task-prepare
-
-Поднять контекст по задаче перед работой, read-only — факты, план и вопросы в заметку. «Подготовь задачу», «разбери задачу»; /task-prepare all — все неразобранные.
 
 ## vault-connect
 
