@@ -26,13 +26,46 @@ const DEFAULT_SETTINGS = {
 
 const FILES = ['tasks.md', 'projects.md', 'tasks-future.md', 'tasks-snoozed.md', 'tasks-recurring.md', 'ideas.md'];
 const TASK_RE = /^- \[.\] /;      // top-level task line (indent 0)
+const ANY_TASK_RE = /^[ \t]*- \[.\] /; // task line at any indent
 const DONE_RE = /^- \[x\] /i;     // top-level completed task line
 const CHILD_RE = /^\s+\S/;        // indented child line
 // any list line at any indent: `- `, `* `, `+ `, `1. `, `1) `, with an
 // optional `[ ]` checkbox. Group 1 = indent, whole match = marker prefix.
 const LIST_RE = /^([ \t]*)(?:[-*+]|\d+[.)])[ \t]+(?:\[.\][ \t]+)?/;
+const PROJECT_DATE_RE = /[ \t]*(?:➕|📅|✅|❌)️?[ \t]*\d{4}-\d{2}-\d{2}/gu;
+const DIRECT_PROJECT_LINK_RE = /^(?:\t| {1,4})- Проект: \[\[projects\]\]/;
 
 // ---- block extraction -----------------------------------------------------
+
+function editorLines(editor) {
+  const lines = [];
+  for (let i = 0; i < editor.lineCount(); i++) lines.push(editor.getLine(i));
+  return lines;
+}
+
+// Project name stripped of checkbox and Tasks date markers.
+function projectTitle(line) {
+  return String(line || '')
+    .replace(TASK_RE, '')
+    .replace(PROJECT_DATE_RE, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// Remove the subtask's base indentation from a line (handles tabs, spaces, and
+// mixed leading whitespace by visual column width).
+function dedentLine(line, prefix, baseWidth) {
+  if (!prefix) return line;
+  if (line.startsWith(prefix)) return line.slice(prefix.length);
+  let w = 0, i = 0;
+  while (i < line.length && w < baseWidth) {
+    if (line[i] === '\t') w += 4 - (w % 4);
+    else if (line[i] === ' ') w++;
+    else break;
+    i++;
+  }
+  return (w > baseWidth ? ' '.repeat(w - baseWidth) : '') + line.slice(i);
+}
 
 // From the cursor line, walk up over indented children to the owning
 // top-level task, then down over its children. Returns null if the owning
@@ -49,6 +82,83 @@ function getBlock(editor, cursorLine) {
   let text = '';
   for (let i = start; i < end; i++) text += editor.getLine(i) + '\n';
   return { startLine: start, endLine: end, text };
+}
+
+// Block to move or mirror from `cursorLine` of `fileName`.
+// In `projects.md`, when the cursor is on a subtask (or inside its plain
+// children), mirrors that subtask instead of moving the whole project:
+// dedents it to level 0, prepends `\t- Проект: [[projects]] (<project>)`, and
+// sets `copy: true` so `projects.md` stays intact.
+function getMoveBlock(lines, cursorLine, fileName) {
+  if (!Array.isArray(lines) || cursorLine < 0 || cursorLine >= lines.length) return null;
+
+  let topStart = cursorLine;
+  while (topStart > 0 && CHILD_RE.test(lines[topStart])) topStart--;
+  if (!TASK_RE.test(lines[topStart])) return null;
+
+  if (fileName !== 'projects.md') {
+    const end = blockEndIdx(lines, topStart);
+    return {
+      startLine: topStart,
+      endLine: end,
+      text: lines.slice(topStart, end).join('\n') + '\n',
+      copy: false,
+      backlinkInserted: false,
+    };
+  }
+
+  // Walk up the indent ancestor chain to find the nearest enclosing checkbox.
+  let start = topStart;
+  if (ANY_TASK_RE.test(lines[cursorLine])) {
+    start = cursorLine;
+  } else {
+    let curIndent = indentWidth(lines[cursorLine]);
+    for (let i = cursorLine - 1; i >= topStart; i--) {
+      const w = indentWidth(lines[i]);
+      if (w < curIndent) {
+        curIndent = w;
+        if (ANY_TASK_RE.test(lines[i])) {
+          start = i;
+          break;
+        }
+      }
+    }
+  }
+
+  if (start === topStart) {
+    const end = blockEndIdx(lines, topStart);
+    return {
+      startLine: topStart,
+      endLine: end,
+      text: lines.slice(topStart, end).join('\n') + '\n',
+      copy: false,
+      backlinkInserted: false,
+    };
+  }
+
+  const baseWidth = indentWidth(lines[start]);
+  const prefix = lines[start].match(/^[ \t]*/)[0];
+  let end = start + 1;
+  while (end < lines.length && CHILD_RE.test(lines[end]) && indentWidth(lines[end]) > baseWidth) {
+    end++;
+  }
+
+  const outLines = lines.slice(start, end).map(l => dedentLine(l, prefix, baseWidth));
+  let backlinkInserted = false;
+  if (!outLines.slice(1).some(l => DIRECT_PROJECT_LINK_RE.test(l))) {
+    const title = projectTitle(lines[topStart]);
+    const backlink = title ? `\t- Проект: [[projects]] (${title})` : '\t- Проект: [[projects]]';
+    outLines.splice(1, 0, backlink);
+    backlinkInserted = true;
+  }
+
+  return {
+    startLine: start,
+    endLine: end,
+    text: outLines.join('\n') + '\n',
+    copy: true,
+    backlinkInserted,
+  };
 }
 
 // ---- insert-position resolution -------------------------------------------
@@ -189,6 +299,7 @@ function setItemTitle(app, item, iconName, label) {
 function addMoveItems(plugin, menu, editor, file, block) {
   let first = true;
   for (const target of FILES) {
+    if (block.copy && target === file.name) continue;
     const label = target.replace(/\.md$/, '');
     const icon = fileIcon(plugin.app, target);
     const positions = target === 'tasks.md'
@@ -223,6 +334,14 @@ function foldsInBlock(folds, startLine, endLine) {
     .filter(f => f.from >= startLine && f.from < endLine)
     .map(f => ({ from: f.from - startLine, to: Math.min(f.to, endLine - 1) - startLine }))
     .filter(f => f.to > f.from);
+}
+
+// Adjust block-relative folds when one extra line is spliced in at index `at`.
+function shiftFoldsForInsertedLine(folds, at) {
+  return folds.map(f => ({
+    from: f.from >= at ? f.from + 1 : f.from,
+    to: f.to >= at ? f.to + 1 : f.to,
+  }));
 }
 
 // Stored fold info of a file after `count` lines were inserted at line `idx`:
@@ -281,22 +400,25 @@ function restoreFoldsInOpenViews(app, file, folds, at, blockLines) {
 // ---- the move --------------------------------------------------------------
 
 async function moveBlock(plugin, editor, srcFile, block, targetPath, positionKey) {
-  const folds = foldsInBlock(editorFolds(editor), block.startLine, block.endLine);
+  let folds = foldsInBlock(editorFolds(editor), block.startLine, block.endLine);
+  if (block.backlinkInserted) folds = shiftFoldsForInsertedLine(folds, 1);
 
-  // remove the block from the source editor (keeps undo + scroll)
-  const total = editor.lineCount();
-  let from = { line: block.startLine, ch: 0 };
-  let to;
-  if (block.endLine < total) {
-    to = { line: block.endLine, ch: 0 };
-  } else {
-    // block reaches EOF: consume the preceding newline instead
-    to = { line: block.endLine - 1, ch: editor.getLine(block.endLine - 1).length };
-    if (block.startLine > 0) {
-      from = { line: block.startLine - 1, ch: editor.getLine(block.startLine - 1).length };
+  if (!block.copy) {
+    // remove the block from the source editor (keeps undo + scroll)
+    const total = editor.lineCount();
+    let from = { line: block.startLine, ch: 0 };
+    let to;
+    if (block.endLine < total) {
+      to = { line: block.endLine, ch: 0 };
+    } else {
+      // block reaches EOF: consume the preceding newline instead
+      to = { line: block.endLine - 1, ch: editor.getLine(block.endLine - 1).length };
+      if (block.startLine > 0) {
+        from = { line: block.startLine - 1, ch: editor.getLine(block.startLine - 1).length };
+      }
     }
+    editor.replaceRange('', from, to);
   }
-  editor.replaceRange('', from, to);
 
   if (targetPath === srcFile.name) {
     const lines = editor.getValue().split('\n');
@@ -312,7 +434,7 @@ async function moveBlock(plugin, editor, srcFile, block, targetPath, positionKey
     }
   } else {
     const tf = plugin.app.vault.getAbstractFileByPath(targetPath);
-    if (!tf) { new Notice(`Move failed: ${targetPath} not found`); return; }
+    if (!tf) { new Notice(`${block.copy ? 'Copy' : 'Move'} failed: ${targetPath} not found`); return; }
     const blockLines = block.text.replace(/\n$/, '').split('\n');
     const foldManager = plugin.app.foldManager; // not in the public API
     let idx;
@@ -329,7 +451,7 @@ async function moveBlock(plugin, editor, srcFile, block, targetPath, positionKey
     restoreFoldsInOpenViews(plugin.app, tf, folds, idx, blockLines);
   }
 
-  new Notice(`Moved to ${targetPath} (${positionKey})`);
+  new Notice(`${block.copy ? 'Copied' : 'Moved'} to ${targetPath} (${positionKey})`);
 }
 
 // ---- fold completed tasks --------------------------------------------------
@@ -1106,7 +1228,7 @@ module.exports = class TasksMoverPlugin extends Plugin {
           return true;
         }
         if (mode !== 'move') return false;
-        const block = getBlock(editor, editor.getCursor().line);
+        const block = getMoveBlock(editorLines(editor), editor.getCursor().line, file.name);
         if (!block) return false;
         if (checking) return true;
 
@@ -1136,14 +1258,14 @@ module.exports = class TasksMoverPlugin extends Plugin {
       }
       if (mode !== 'move') return;
 
-      const block = getBlock(editor, editor.getCursor().line);
+      const block = getMoveBlock(editorLines(editor), editor.getCursor().line, view.file.name);
       if (!block) return;
 
       // A single-level submenu (flat leaves). Obsidian's 3rd-level submenus are
       // buggy (open once, then stick), so positions are inlined into the label.
       menu.addItem(item => {
-        item.setTitle('Move');
-        item.setIcon('arrow-right-circle');
+        item.setTitle(block.copy ? 'Copy subtask' : 'Move');
+        item.setIcon(block.copy ? 'copy' : 'arrow-right-circle');
         addMoveItems(this, item.setSubmenu(), editor, view.file, block);
       });
     }));
@@ -1180,3 +1302,6 @@ module.exports.findTaskSession = findTaskSession;
 module.exports.taskDoPrompt = taskDoPrompt;
 module.exports.taskDoTarget = taskDoTarget;
 module.exports.w11mRootUrl = w11mRootUrl;
+module.exports.getMoveBlock = getMoveBlock;
+module.exports.shiftFoldsForInsertedLine = shiftFoldsForInsertedLine;
+module.exports.projectTitle = projectTitle;

@@ -288,3 +288,191 @@ test('tasks-mover: w11mRootUrl — корень сервера из sessionOpenU
   assert.equal(plugin.w11mRootUrl('https://nb.example:8443/x?y=1'), 'https://nb.example:8443/');
   assert.equal(plugin.w11mRootUrl('не url'), null);
 });
+
+// ---- зеркалирование подзадачи из projects.md --------------------------------
+
+const { projectTitle } = plugin;
+const getMoveBlock = (...a) => {
+  const r = plugin.getMoveBlock(...a);
+  return r === null ? null : JSON.parse(JSON.stringify(r));
+};
+const shiftFoldsForInsertedLine = (...a) => JSON.parse(JSON.stringify(plugin.shiftFoldsForInsertedLine(...a)));
+
+const PROJECTS = [
+  '> Активные проекты',                                   // 0
+  '- [ ] Запустить сайт ➕ 2026-09-30',                     // 1
+  '\t- Справка проекта',                                  // 2
+  '\t\t- Подсправка проекта',                             // 3
+  '\t- [ ] Подзадача 1 ➕ 2026-11-17',                    // 4
+  '\t\t- Деталь 1',                                       // 5
+  '\t\t\t- Глубокая деталь',                              // 6
+  '\t- Заметка проекта после подзадачи',                  // 7
+  '\t- [ ] Группа этапов',                                // 8
+  '\t\t- [ ] Под-подзадача ➕ 2026-12-01',                // 9
+  '\t\t\t- Заметка под-подзадачи',                        // 10
+  '\t\t- [x] Готовый шаг ✅ 2026-12-02',                  // 11
+  '\t- [ ] Одиночная подзадача',                          // 12
+  '- [ ] Другой проект ➕ 2026-12-10 📅 2026-12-31',      // 13
+  '\t- [ ] Задача с обратной ссылкой',                    // 14
+  '\t\t- Проект: [[projects]] (Другой проект)',           // 15
+  '\t\t- Деталь',                                         // 16
+];
+
+test('tasks-mover: projectTitle — имя проекта без чекбокса и дат', () => {
+  assert.equal(projectTitle('- [ ] Проект Альфа ➕ 2026-12-06'), 'Проект Альфа');
+  assert.equal(projectTitle('- [x] Запустить сайт ➕ 2026-09-30 📅 2027-01-27 ✅ 2026-12-14'), 'Запустить сайт');
+  assert.equal(projectTitle('- [-] Отменённый ❌ 2026-12-13'), 'Отменённый');
+  assert.equal(projectTitle('- [ ] ➕ 2026-12-06'), '');
+});
+
+test('tasks-mover: getMoveBlock в projects.md — подзадача уровня 1 с детьми и без', () => {
+  assert.deepEqual(getMoveBlock(PROJECTS, 4, 'projects.md'), {
+    startLine: 4,
+    endLine: 7,
+    text: [
+      '- [ ] Подзадача 1 ➕ 2026-11-17',
+      '\t- Проект: [[projects]] (Запустить сайт)',
+      '\t- Деталь 1',
+      '\t\t- Глубокая деталь',
+    ].join('\n') + '\n',
+    copy: true,
+    backlinkInserted: true,
+  });
+
+  assert.deepEqual(getMoveBlock(PROJECTS, 12, 'projects.md'), {
+    startLine: 12,
+    endLine: 13,
+    text: '- [ ] Одиночная подзадача\n\t- Проект: [[projects]] (Запустить сайт)\n',
+    copy: true,
+    backlinkInserted: true,
+  });
+});
+
+test('tasks-mover: getMoveBlock в projects.md — обычный подпункт подзадачи достаёт подзадачу', () => {
+  assert.deepEqual(getMoveBlock(PROJECTS, 5, 'projects.md'), getMoveBlock(PROJECTS, 4, 'projects.md'));
+  assert.deepEqual(getMoveBlock(PROJECTS, 6, 'projects.md'), getMoveBlock(PROJECTS, 4, 'projects.md'));
+  assert.deepEqual(getMoveBlock(PROJECTS, 10, 'projects.md'), getMoveBlock(PROJECTS, 9, 'projects.md'));
+});
+
+test('tasks-mover: getMoveBlock в projects.md — вложенная под-подзадача и группа', () => {
+  assert.deepEqual(getMoveBlock(PROJECTS, 9, 'projects.md'), {
+    startLine: 9,
+    endLine: 11,
+    text: [
+      '- [ ] Под-подзадача ➕ 2026-12-01',
+      '\t- Проект: [[projects]] (Запустить сайт)',
+      '\t- Заметка под-подзадачи',
+    ].join('\n') + '\n',
+    copy: true,
+    backlinkInserted: true,
+  });
+
+  assert.deepEqual(getMoveBlock(PROJECTS, 8, 'projects.md'), {
+    startLine: 8,
+    endLine: 12,
+    text: [
+      '- [ ] Группа этапов',
+      '\t- Проект: [[projects]] (Запустить сайт)',
+      '\t- [ ] Под-подзадача ➕ 2026-12-01',
+      '\t\t- Заметка под-подзадачи',
+      '\t- [x] Готовый шаг ✅ 2026-12-02',
+    ].join('\n') + '\n',
+    copy: true,
+    backlinkInserted: true,
+  });
+});
+
+test('tasks-mover: getMoveBlock в projects.md — сам проект и его справка двигают весь проект', () => {
+  const whole = {
+    startLine: 1,
+    endLine: 13,
+    text: PROJECTS.slice(1, 13).join('\n') + '\n',
+    copy: false,
+    backlinkInserted: false,
+  };
+  assert.deepEqual(getMoveBlock(PROJECTS, 1, 'projects.md'), whole, 'строка проекта');
+  assert.deepEqual(getMoveBlock(PROJECTS, 2, 'projects.md'), whole, 'справка проекта');
+  assert.deepEqual(getMoveBlock(PROJECTS, 3, 'projects.md'), whole, 'подсправка проекта');
+  assert.deepEqual(getMoveBlock(PROJECTS, 7, 'projects.md'), whole, 'заметка проекта после подзадачи');
+});
+
+test('tasks-mover: getMoveBlock в projects.md — существующая обратная ссылка не дублируется', () => {
+  assert.deepEqual(getMoveBlock(PROJECTS, 14, 'projects.md'), {
+    startLine: 14,
+    endLine: 17,
+    text: [
+      '- [ ] Задача с обратной ссылкой',
+      '\t- Проект: [[projects]] (Другой проект)',
+      '\t- Деталь',
+    ].join('\n') + '\n',
+    copy: true,
+    backlinkInserted: false,
+  });
+});
+
+test('tasks-mover: getMoveBlock — пробельные и смешанные отступы, пустое имя проекта, не-задачи', () => {
+  const spaced = [
+    '- [ ] ➕ 2026-12-01',
+    '  - [ ] Подзадача на пробелах',
+    '    - Деталь',
+    '    - [ ] Подчекбокс',
+  ];
+  assert.deepEqual(getMoveBlock(spaced, 1, 'projects.md'), {
+    startLine: 1,
+    endLine: 4,
+    text: [
+      '- [ ] Подзадача на пробелах',
+      '\t- Проект: [[projects]]',
+      '  - Деталь',
+      '  - [ ] Подчекбокс',
+    ].join('\n') + '\n',
+    copy: true,
+    backlinkInserted: true,
+  });
+
+  const mixed = [
+    '- [ ] Смешанный',
+    '    - [ ] Подзадача',
+    '\t\t- Деталь на табах',
+  ];
+  assert.deepEqual(getMoveBlock(mixed, 1, 'projects.md').text,
+    '- [ ] Подзадача\n\t- Проект: [[projects]] (Смешанный)\n\t- Деталь на табах\n');
+
+  assert.equal(getMoveBlock(PROJECTS, 0, 'projects.md'), null, 'цитата');
+  assert.equal(getMoveBlock(['', '\t- [ ] сирота'], 0, 'projects.md'), null, 'пустая строка');
+  assert.equal(getMoveBlock(['- обычный пункт', '\t- [ ] подпункт'], 1, 'projects.md'), null, 'родитель не задача');
+  assert.equal(getMoveBlock(PROJECTS, -1, 'projects.md'), null);
+  assert.equal(getMoveBlock(PROJECTS, PROJECTS.length, 'projects.md'), null);
+});
+
+test('tasks-mover: getMoveBlock вне projects.md — подзадача двигает всю корневую задачу', () => {
+  const lines = [
+    '# Week:',
+    '- [ ] Задача A ➕ 2026-12-01',
+    '\t- [ ] Подшаг 1',
+    '\t\t- деталь',
+    '\t- [ ] Подшаг 2',
+  ];
+  const expected = {
+    startLine: 1,
+    endLine: 5,
+    text: lines.slice(1, 5).join('\n') + '\n',
+    copy: false,
+    backlinkInserted: false,
+  };
+  for (const name of ['tasks.md', 'tasks-future.md', 'ideas.md', 'tasks-snoozed.md']) {
+    assert.deepEqual(getMoveBlock(lines, 2, name), expected, `${name}: подчекбокс`);
+    assert.deepEqual(getMoveBlock(lines, 3, name), expected, `${name}: деталь подчекбокса`);
+  }
+});
+
+test('tasks-mover: shiftFoldsForInsertedLine — сдвиг складок после вставки строки ссылки', () => {
+  assert.deepEqual(shiftFoldsForInsertedLine([{ from: 0, to: 2 }], 1), [{ from: 0, to: 3 }], 'свёрнута сама подзадача');
+  assert.deepEqual(shiftFoldsForInsertedLine([{ from: 1, to: 2 }], 1), [{ from: 2, to: 3 }], 'свёрнут подпункт');
+  assert.deepEqual(
+    shiftFoldsForInsertedLine([{ from: 0, to: 3 }, { from: 1, to: 2 }], 1),
+    [{ from: 0, to: 4 }, { from: 2, to: 3 }],
+    'обе складки вместе',
+  );
+  assert.deepEqual(shiftFoldsForInsertedLine([], 1), []);
+});
