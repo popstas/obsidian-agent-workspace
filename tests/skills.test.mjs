@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { REPO, SKILLS_LIST, skillNames, frontmatter, renderSkillsList } from '../scripts/lib/repo.mjs';
 
 const EXPECTED = [
-  'askme', 'close-task', 'create-task', 'decompose', 'demo-content-delete', 'first-task-do',
+  'askme', 'close-task', 'create-task', 'decompose', 'demo-content-delete', 'do-task',
   'learn', 'list-tasks', 'monthly-review', 'new-task', 'obsidian-vault', 'prepare-task',
   'shared-data', 'snoozed-review', 'snoozed-task', 'sync-conflicts', 'vault-connect',
   'weekly-report', 'weekly-review', 'worklog',
@@ -36,6 +36,16 @@ test('new-task - тонкая ссылка на create-task', () => {
   const text = readFileSync(join(REPO, 'skills', 'new-task', 'SKILL.md'), 'utf8');
   assert.match(text, /create-task/);
   assert.ok(text.split('\n').length < 25, 'new-task должен остаться тонким');
+});
+
+test('do-task: выбор задачи, без prepare-task, разбор', () => {
+  const text = readFileSync(join(REPO, 'skills', 'do-task', 'SKILL.md'), 'utf8');
+  assert.match(text, /prepare-task/);
+  assert.match(text, /без prepare-task/);
+  assert.match(text, /Контекст собран/);
+  assert.match(text, /^## do-task|`## do-task`/m);
+  assert.match(text, /close-task/);
+  assert.match(text, /worklog/);
 });
 
 test('vault-connect в репозитории остаётся шаблоном', () => {
