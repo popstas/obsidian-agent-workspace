@@ -85,8 +85,9 @@ Do not use git pull and do not copy the new version over the folder.
    as the new one - skip; same as the old one - replace. Compare a skill as a whole
    folder.
    The old archive and I have it but the new one does not - the base dropped it: ask
-   whether to delete it (except .claude/vault-config.md: step 5 handles it, and the
-   old folders of renamed skills: step 6 removes them).
+   whether to delete it (except .claude/vault-config.md: step 5 handles it, and files in
+   the folders of the renamed skills task-prepare, new-task, first-task-do: step 6
+   handles them).
    Replace without asking, even if different, only these: main.js and manifest.json of
    tasks-mover, skills/Skills list.md (add my own skills back to it and remove the ones
    I do not have after the update), and the manifests in the *-plugin folders (the ones named obsidian-agent-workspace)
@@ -126,14 +127,17 @@ Do not use git pull and do not copy the new version over the folder.
    first-task-do goes into ## do-task as a whole, do not split it by meaning: do-task
    now both picks the task and takes it to the work; show me anything doubtful and ask.
    Sections ## task-prepare, ## new-task and ## first-task-do that already exist in
-   .workspace/skill-overrides.md rename the same way without changing their text; if a
-   section with the new name already exists, append to its end. This is not erasing
+   .workspace/skill-overrides.md rename the same way without changing their text. If a
+   section with the new name already exists, append both the changes and the renamed
+   section to its end, do not create a second such section. This is not erasing
    sections. Compare the other files of an old folder the same way: changes in
    new-task/references/ go to ## create-task, and my files that are in neither archive
-   move to the folder of the new name. Delete the old task-prepare and first-task-do
-   folders only after that; replace the new-task folder with the new one. If I refuse to
-   replace a renamed skill that has my changes, keep the old folder, still install the
-   new skill (other skills and the tasks-mover menu call it) and tell me that both are
+   move to the folder of the new name (from new-task to create-task). Delete the old
+   task-prepare and first-task-do folders only after that; replace the new-task folder
+   with the new one. If I refuse to replace a renamed skill that has my changes, keep
+   the old folder and the section of the old name as they are, but still record the
+   changes and a copy of that section in the section of the new name; install the new
+   skill (other skills and the tasks-mover menu call it) and tell me that both are
    visible and that the old one counts as not updated (steps 5 and 10). Show me old
    names in my own skills and offer to replace them.
 7. Add to my CLAUDE.md, from the new version, the sections "Переопределения встроенных

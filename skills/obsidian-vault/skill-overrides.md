@@ -2,7 +2,7 @@
 
 ## Что такое встроенный скилл
 
-Каталоги `skills/` базы [obsidian-agent-workspace](https://github.com/popstas/obsidian-agent-workspace), кроме одноразового `demo-content-delete`. В развёрнутом vault это копии, которые приезжают с плагином из marketplace или скриптом доставки и обновляются вместе с базой. Полный список — в `CLAUDE.md`, его сверяет тест.
+Каталоги `skills/` базы [obsidian-agent-workspace](https://github.com/popstas/obsidian-agent-workspace), кроме одноразового `demo-content-delete` и тонкого `new-task`: он отсылает к `create-task`, поэтому просьбу поменять `new-task` пиши в раздел `## create-task`. В развёрнутом vault это копии, которые приезжают с плагином из marketplace или скриптом доставки и обновляются вместе с базой. Полный список — в `CLAUDE.md`, его сверяет тест.
 
 Вольтовые скиллы (заведённые в самом vault) и скиллы других плагинов сюда не относятся: вольтовый правят на месте, чужой плагин — своим способом.
 
