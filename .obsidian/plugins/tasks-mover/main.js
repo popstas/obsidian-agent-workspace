@@ -531,13 +531,17 @@ const OPEN_TOP_TASK_RE = /^- \[ \] /;
 // Tasks plugin markers: created / due / done date
 const TASK_DATE_RE = /[ \t]*(?:➕|📅|✅)️?[ \t]*\d{4}-\d{2}-\d{2}/gu;
 // Submenu items of «Сделать задачу» for a task without a session, in menu
-// order. head-session renames itself, so only the simple mode asks for
-// /session-rename.
+// order. The prompt starts with /do-task <task>: a command at the start of the
+// message is invoked more reliably. do-task prepares the task itself when it
+// has no context note yet, so no mode asks for /prepare-task; the simple mode
+// skips the preparation. head-session renames itself, so only the simple mode
+// asks for /session-rename.
+const TASK_DO_PREFIX = '/do-task ';
 const TASK_DO_MODES = [
-  { id: 'simple', title: 'Простая задача', suffix: ' - делай, /session-rename, /sess2task' },
-  { id: 'complex', title: 'Сложная задача', suffix: ' - делай, /head-session /task-prepare, /sess2task' },
-  { id: 'autopilot', title: 'Автопилот', suffix: ' - делай, /head-session ap, /sess2task' },
-  { id: 'brainstorm-autopilot', title: 'Brainstorming + Автопилот', suffix: ' - делай, /brainstorming, /head-session ap, /sess2task' },
+  { id: 'simple', title: 'Простая задача', suffix: ', без prepare-task, /session-rename, /sess2task' },
+  { id: 'complex', title: 'Сложная задача', suffix: ', /head-session, /sess2task' },
+  { id: 'autopilot', title: 'Автопилот', suffix: ', /head-session ap, /sess2task' },
+  { id: 'brainstorm-autopilot', title: 'Brainstorming + Автопилот', suffix: ', /brainstorming, /head-session ap, /sess2task' },
 ];
 
 // An open (`- [ ] `) task at indent 0 — subtasks and done tasks do not count.
@@ -559,9 +563,9 @@ function findTaskSession(lines, idx) {
   return name;
 }
 
-// Prompt for a new session: the task text without the checkbox and the
-// Tasks date markers, plus the suffix of the mode (TASK_DO_MODES id, default
-// 'simple'). '' when no text is left or the mode is unknown.
+// Prompt for a new session: /do-task, the task text without the checkbox and
+// the Tasks date markers, plus the suffix of the mode (TASK_DO_MODES id,
+// default 'simple'). '' when no text is left or the mode is unknown.
 function taskDoPrompt(line, modeId = 'simple') {
   const mode = TASK_DO_MODES.find(m => m.id === modeId);
   if (!mode) return '';
@@ -570,7 +574,7 @@ function taskDoPrompt(line, modeId = 'simple') {
     .replace(TASK_DATE_RE, '')
     .replace(/\s+/g, ' ')
     .trim();
-  return text ? text + mode.suffix : '';
+  return text ? TASK_DO_PREFIX + text + mode.suffix : '';
 }
 
 // What «Сделать задачу» does for the line idx of fileName, or null when the

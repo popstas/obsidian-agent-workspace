@@ -231,20 +231,20 @@ test('tasks-mover: findTaskSession — последняя сессия в бло
 });
 
 test('tasks-mover: taskDoPrompt — без чекбокса и маркеров Tasks', () => {
-  const tail = ' - делай, /session-rename, /sess2task';
-  assert.equal(taskDoPrompt('- [ ] Сделать X ➕ 2026-12-01 📅 2026-12-10'), 'Сделать X' + tail);
-  assert.equal(taskDoPrompt('- [ ] Сделать ➕ 2026-12-01 X  '), 'Сделать X' + tail);
-  assert.equal(taskDoPrompt('- [ ] A ✅ 2026-12-03'), 'A' + tail);
-  assert.equal(taskDoPrompt('- [ ] [[Ссылка]] и https://x.y/z'), '[[Ссылка]] и https://x.y/z' + tail);
+  const tail = ', без prepare-task, /session-rename, /sess2task';
+  assert.equal(taskDoPrompt('- [ ] Сделать X ➕ 2026-12-01 📅 2026-12-10'), '/do-task Сделать X' + tail);
+  assert.equal(taskDoPrompt('- [ ] Сделать ➕ 2026-12-01 X  '), '/do-task Сделать X' + tail);
+  assert.equal(taskDoPrompt('- [ ] A ✅ 2026-12-03'), '/do-task A' + tail);
+  assert.equal(taskDoPrompt('- [ ] [[Ссылка]] и https://x.y/z'), '/do-task [[Ссылка]] и https://x.y/z' + tail);
   assert.equal(taskDoPrompt('- [ ]  ➕ 2026-12-01'), '', 'только маркеры — промпта нет');
 });
 
 test('tasks-mover: taskDoPrompt — хвосты режимов', () => {
   const line = '- [ ] Сделать X ➕ 2026-12-01 📅 2026-12-10';
-  assert.equal(taskDoPrompt(line, 'simple'), 'Сделать X - делай, /session-rename, /sess2task');
-  assert.equal(taskDoPrompt(line, 'complex'), 'Сделать X - делай, /head-session /task-prepare, /sess2task');
-  assert.equal(taskDoPrompt(line, 'autopilot'), 'Сделать X - делай, /head-session ap, /sess2task');
-  assert.equal(taskDoPrompt(line, 'brainstorm-autopilot'), 'Сделать X - делай, /brainstorming, /head-session ap, /sess2task');
+  assert.equal(taskDoPrompt(line, 'simple'), '/do-task Сделать X, без prepare-task, /session-rename, /sess2task');
+  assert.equal(taskDoPrompt(line, 'complex'), '/do-task Сделать X, /head-session, /sess2task');
+  assert.equal(taskDoPrompt(line, 'autopilot'), '/do-task Сделать X, /head-session ap, /sess2task');
+  assert.equal(taskDoPrompt(line, 'brainstorm-autopilot'), '/do-task Сделать X, /brainstorming, /head-session ap, /sess2task');
   assert.equal(taskDoPrompt(line), taskDoPrompt(line, 'simple'), 'без режима — простой');
   assert.equal(taskDoPrompt(line, 'nope'), '', 'неизвестный режим');
 });
@@ -257,20 +257,20 @@ test('tasks-mover: taskDoTarget — когда пункт есть и что д�
   assert.deepEqual(taskDoTarget({ ...base, idx: 5 }), {
     kind: 'new',
     modes: [
-      { id: 'simple', title: 'Простая задача', prompt: 'Задача B - делай, /session-rename, /sess2task' },
-      { id: 'complex', title: 'Сложная задача', prompt: 'Задача B - делай, /head-session /task-prepare, /sess2task' },
-      { id: 'autopilot', title: 'Автопилот', prompt: 'Задача B - делай, /head-session ap, /sess2task' },
-      { id: 'brainstorm-autopilot', title: 'Brainstorming + Автопилот', prompt: 'Задача B - делай, /brainstorming, /head-session ap, /sess2task' },
+      { id: 'simple', title: 'Простая задача', prompt: '/do-task Задача B, без prepare-task, /session-rename, /sess2task' },
+      { id: 'complex', title: 'Сложная задача', prompt: '/do-task Задача B, /head-session, /sess2task' },
+      { id: 'autopilot', title: 'Автопилот', prompt: '/do-task Задача B, /head-session ap, /sess2task' },
+      { id: 'brainstorm-autopilot', title: 'Brainstorming + Автопилот', prompt: '/do-task Задача B, /brainstorming, /head-session ap, /sess2task' },
     ],
   }, 'нет сессии — подменю режимов по порядку');
   assert.equal(taskDoTarget({ ...base, idx: 1 }).modes, undefined, 'есть сессия — без режимов');
 
   const dated = taskDoTarget({ ...base, lines: ['- [ ] Задача E ➕ 2026-12-01 📅 2026-12-10'], idx: 0 });
   assert.deepEqual(dated.modes.map(m => m.prompt), [
-    'Задача E - делай, /session-rename, /sess2task',
-    'Задача E - делай, /head-session /task-prepare, /sess2task',
-    'Задача E - делай, /head-session ap, /sess2task',
-    'Задача E - делай, /brainstorming, /head-session ap, /sess2task',
+    '/do-task Задача E, без prepare-task, /session-rename, /sess2task',
+    '/do-task Задача E, /head-session, /sess2task',
+    '/do-task Задача E, /head-session ap, /sess2task',
+    '/do-task Задача E, /brainstorming, /head-session ap, /sess2task',
   ], 'даты ➕/📅 вырезаны во всех режимах');
 
   assert.equal(taskDoTarget({ ...base, idx: 5, projectCwd: '' }), null, 'нет сессии и нет cwd');
