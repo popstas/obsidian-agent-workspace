@@ -243,8 +243,8 @@ test('tasks-mover: taskDoPrompt — хвосты режимов', () => {
   const line = '- [ ] Сделать X ➕ 2026-12-01 📅 2026-12-10';
   assert.equal(taskDoPrompt(line, 'simple'), '/do-task Сделать X, без prepare-task, /session-rename, /sess2task');
   assert.equal(taskDoPrompt(line, 'complex'), '/do-task Сделать X, /head-session, /sess2task');
-  assert.equal(taskDoPrompt(line, 'autopilot'), '/do-task Сделать X, /head-session ap, /sess2task');
-  assert.equal(taskDoPrompt(line, 'brainstorm-autopilot'), '/do-task Сделать X, /brainstorming, /head-session ap, /sess2task');
+  assert.equal(taskDoPrompt(line, 'autopilot'), '/do-task Сделать X, /head-session ap autoclose, /sess2task');
+  assert.equal(taskDoPrompt(line, 'brainstorm-autopilot'), '/do-task Сделать X, /brainstorming, /head-session ap autoclose, /sess2task');
   assert.equal(taskDoPrompt(line), taskDoPrompt(line, 'simple'), 'без режима — простой');
   assert.equal(taskDoPrompt(line, 'nope'), '', 'неизвестный режим');
 });
@@ -259,8 +259,8 @@ test('tasks-mover: taskDoTarget — когда пункт есть и что д�
     modes: [
       { id: 'simple', title: 'Простая задача', prompt: '/do-task Задача B, без prepare-task, /session-rename, /sess2task' },
       { id: 'complex', title: 'Сложная задача', prompt: '/do-task Задача B, /head-session, /sess2task' },
-      { id: 'autopilot', title: 'Автопилот', prompt: '/do-task Задача B, /head-session ap, /sess2task' },
-      { id: 'brainstorm-autopilot', title: 'Brainstorming + Автопилот', prompt: '/do-task Задача B, /brainstorming, /head-session ap, /sess2task' },
+      { id: 'autopilot', title: 'Автопилот', prompt: '/do-task Задача B, /head-session ap autoclose, /sess2task' },
+      { id: 'brainstorm-autopilot', title: 'Brainstorming + Автопилот', prompt: '/do-task Задача B, /brainstorming, /head-session ap autoclose, /sess2task' },
     ],
   }, 'нет сессии — подменю режимов по порядку');
   assert.equal(taskDoTarget({ ...base, idx: 1 }).modes, undefined, 'есть сессия — без режимов');
@@ -269,8 +269,8 @@ test('tasks-mover: taskDoTarget — когда пункт есть и что д�
   assert.deepEqual(dated.modes.map(m => m.prompt), [
     '/do-task Задача E, без prepare-task, /session-rename, /sess2task',
     '/do-task Задача E, /head-session, /sess2task',
-    '/do-task Задача E, /head-session ap, /sess2task',
-    '/do-task Задача E, /brainstorming, /head-session ap, /sess2task',
+    '/do-task Задача E, /head-session ap autoclose, /sess2task',
+    '/do-task Задача E, /brainstorming, /head-session ap autoclose, /sess2task',
   ], 'даты ➕/📅 вырезаны во всех режимах');
 
   assert.equal(taskDoTarget({ ...base, idx: 5, projectCwd: '' }), null, 'нет сессии и нет cwd');
