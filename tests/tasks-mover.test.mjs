@@ -476,3 +476,25 @@ test('tasks-mover: shiftFoldsForInsertedLine — сдвиг складок по�
   );
   assert.deepEqual(shiftFoldsForInsertedLine([], 1), []);
 });
+
+// ---- секция «# Waiting» -----------------------------------------------------
+
+test('tasks-mover: findInsert — «# Waiting» как отдельная секция между Week и Week+', () => {
+  const { findInsert } = plugin;
+  const lines = ['# Week:', '- [x] a', '- [ ] b', '\t- b1', '# Waiting', '- [ ] w', '\t- w1', '# Week+', '- [ ] p', '> легенда'];
+  assert.equal(findInsert(lines, 'tasks.md', 'Week begin'), 2);
+  assert.equal(findInsert(lines, 'tasks.md', 'Week end'), 4);
+  assert.equal(findInsert(lines, 'tasks.md', 'Waiting'), 7);
+  assert.equal(findInsert(lines, 'tasks.md', 'Week+ end'), 9);
+  // пустые секции: задача встаёт под свой заголовок
+  assert.equal(findInsert(['# Week:', '- [ ] b', '# Waiting', '# Week+', '- [ ] p'], 'tasks.md', 'Waiting'), 3);
+  assert.equal(findInsert(['# Week:', '# Waiting', '- [ ] w', '# Week+'], 'tasks.md', 'Week end'), 1);
+  // без секции — как раньше
+  assert.equal(findInsert(['# Week:', '- [ ] b', '# Week+', '- [ ] p'], 'tasks.md', 'Week end'), 2);
+});
+
+test('tasks-mover: tasksPositions — пункт Waiting есть только при заголовке', () => {
+  const positions = headings => JSON.parse(JSON.stringify(plugin.tasksPositions(headings)));
+  assert.deepEqual(positions(['Week:', 'Waiting', 'Week+']), ['Week begin', 'Week end', 'Waiting', 'Week+ begin', 'Week+ end']);
+  assert.deepEqual(positions(['Week:', 'Week+']), ['Week begin', 'Week end', 'Week+ begin', 'Week+ end']);
+});

@@ -217,9 +217,11 @@ function findInsert(lines, targetName, positionKey) {
       }
       scopeTo = footer;
     } else {
-      hdr = weekHdr;
-      scopeFrom = weekHdr;
-      scopeTo = weekPlusHdr === -1 ? lines.length : weekPlusHdr;
+      hdr = positionKey === 'Waiting' ? lines.indexOf('# Waiting') : weekHdr;
+      scopeFrom = hdr;
+      // the section ends at the next top-level header
+      const next = lines.findIndex((l, i) => i > hdr && /^# /.test(l));
+      scopeTo = next === -1 ? lines.length : next;
     }
 
     // header missing → fall back to whole-file behaviour
@@ -295,6 +297,12 @@ function setItemTitle(app, item, iconName, label) {
   item.setTitle(frag);
 }
 
+// Move positions inside tasks.md; Waiting only if the file has that header.
+function tasksPositions(headings) {
+  const waiting = headings.includes('Waiting') ? ['Waiting'] : [];
+  return ['Week begin', 'Week end', ...waiting, 'Week+ begin', 'Week+ end'];
+}
+
 // Populate a Menu with the flat "<file>: <position>" move leaves.
 function addMoveItems(plugin, menu, editor, file, block) {
   let first = true;
@@ -302,9 +310,13 @@ function addMoveItems(plugin, menu, editor, file, block) {
     if (block.copy && target === file.name) continue;
     const label = target.replace(/\.md$/, '');
     const icon = fileIcon(plugin.app, target);
-    const positions = target === 'tasks.md'
-      ? ['Week begin', 'Week end', 'Week+ begin', 'Week+ end']
-      : ['begin', 'end'];
+    let positions = ['begin', 'end'];
+    if (target === 'tasks.md') {
+      const tf = plugin.app.vault.getAbstractFileByPath(target);
+      const cache = tf && plugin.app.metadataCache.getFileCache(tf);
+      const headings = (cache && cache.headings) || [];
+      positions = tasksPositions(headings.filter(h => h.level === 1).map(h => h.heading));
+    }
     if (!first) menu.addSeparator();
     first = false;
     let prevKey = null;
@@ -1305,3 +1317,5 @@ module.exports.w11mRootUrl = w11mRootUrl;
 module.exports.getMoveBlock = getMoveBlock;
 module.exports.shiftFoldsForInsertedLine = shiftFoldsForInsertedLine;
 module.exports.projectTitle = projectTitle;
+module.exports.findInsert = findInsert;
+module.exports.tasksPositions = tasksPositions;
