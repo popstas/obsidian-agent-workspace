@@ -8,9 +8,9 @@ import { REPO } from '../scripts/lib/repo.mjs';
 // main.js плагина — CommonJS с require('obsidian'), которого вне Obsidian нет.
 // Грузим его в песочнице с заглушками модулей и берём чистые функции,
 // которые плагин выставляет на module.exports.
-function loadPlugin() {
+function loadPlugin(obsidian = {}) {
   const src = readFileSync(join(REPO, '.obsidian', 'plugins', 'tasks-mover', 'main.js'), 'utf8');
-  const stub = new Proxy({}, { get: () => class {} });
+  const stub = new Proxy(obsidian, { get: (o, k) => o[k] ?? class {} });
   const module = { exports: {} };
   const require = (id) => {
     if (id === 'obsidian') return stub;
@@ -231,7 +231,7 @@ test('tasks-mover: findTaskSession — последняя сессия в бло
 });
 
 test('tasks-mover: taskDoPrompt — без чекбокса и маркеров Tasks', () => {
-  const tail = ', без prepare-task, /session-rename, /sess2task';
+  const tail = ', без prepare-task, /sess2task';
   assert.equal(taskDoPrompt('- [ ] Сделать X ➕ 2026-12-01 📅 2026-12-10'), '/do-task Сделать X' + tail);
   assert.equal(taskDoPrompt('- [ ] Сделать ➕ 2026-12-01 X  '), '/do-task Сделать X' + tail);
   assert.equal(taskDoPrompt('- [ ] A ✅ 2026-12-03'), '/do-task A' + tail);
@@ -241,7 +241,7 @@ test('tasks-mover: taskDoPrompt — без чекбокса и маркеров 
 
 test('tasks-mover: taskDoPrompt — хвосты режимов', () => {
   const line = '- [ ] Сделать X ➕ 2026-12-01 📅 2026-12-10';
-  assert.equal(taskDoPrompt(line, 'simple'), '/do-task Сделать X, без prepare-task, /session-rename, /sess2task');
+  assert.equal(taskDoPrompt(line, 'simple'), '/do-task Сделать X, без prepare-task, /sess2task');
   assert.equal(taskDoPrompt(line, 'complex'), '/do-task Сделать X, /head-session, /sess2task');
   assert.equal(taskDoPrompt(line, 'autopilot'), '/do-task Сделать X, /head-session ap autoclose, /sess2task');
   assert.equal(taskDoPrompt(line, 'brainstorm-autopilot'), '/do-task Сделать X, /brainstorming, /head-session ap autoclose, /sess2task');
@@ -254,20 +254,24 @@ test('tasks-mover: taskDoTarget — когда пункт есть и что д�
   assert.deepEqual(taskDoTarget({ ...base, idx: 1 }), { kind: 'session', name: 'second-a' });
   assert.deepEqual(taskDoTarget({ ...base, idx: 1, projectCwd: '' }), { kind: 'session', name: 'second-a' },
     'сессия есть — projectCwd не нужен');
-  assert.deepEqual(taskDoTarget({ ...base, idx: 5 }), {
+  const fresh = taskDoTarget({ ...base, idx: 5 });
+  assert.deepEqual({ ...fresh, modes: fresh.modes.map(({ id, title, prompt }) => ({ id, title, prompt })) }, {
     kind: 'new',
     modes: [
-      { id: 'simple', title: 'Простая задача', prompt: '/do-task Задача B, без prepare-task, /session-rename, /sess2task' },
+      { id: 'simple', title: 'Простая задача', prompt: '/do-task Задача B, без prepare-task, /sess2task' },
       { id: 'complex', title: 'Сложная задача', prompt: '/do-task Задача B, /head-session, /sess2task' },
       { id: 'autopilot', title: 'Автопилот', prompt: '/do-task Задача B, /head-session ap autoclose, /sess2task' },
       { id: 'brainstorm-autopilot', title: 'Brainstorming + Автопилот', prompt: '/do-task Задача B, /brainstorming, /head-session ap autoclose, /sess2task' },
     ],
   }, 'нет сессии — подменю режимов по порядку');
   assert.equal(taskDoTarget({ ...base, idx: 1 }).modes, undefined, 'есть сессия — без режимов');
+  assert.deepEqual(fresh.modes.map(m => [m.nameText, m.nameHead]),
+    [['Задача B', false], ['Задача B', true], ['Задача B', true], ['Задача B', true]],
+    'имя — по тексту задачи без префикса и хвоста, -head у режимов с /head-session');
 
   const dated = taskDoTarget({ ...base, lines: ['- [ ] Задача E ➕ 2026-12-01 📅 2026-12-10'], idx: 0 });
   assert.deepEqual(dated.modes.map(m => m.prompt), [
-    '/do-task Задача E, без prepare-task, /session-rename, /sess2task',
+    '/do-task Задача E, без prepare-task, /sess2task',
     '/do-task Задача E, /head-session, /sess2task',
     '/do-task Задача E, /head-session ap autoclose, /sess2task',
     '/do-task Задача E, /brainstorming, /head-session ap autoclose, /sess2task',
@@ -497,4 +501,14 @@ test('tasks-mover: tasksPositions — пункт Waiting есть только �
   const positions = headings => JSON.parse(JSON.stringify(plugin.tasksPositions(headings)));
   assert.deepEqual(positions(['Week:', 'Waiting', 'Week+']), ['Week begin', 'Week end', 'Waiting', 'Week+ begin', 'Week+ end']);
   assert.deepEqual(positions(['Week:', 'Week+']), ['Week begin', 'Week end', 'Week+ begin', 'Week+ end']);
+});
+
+test('tasks-mover: startTaskSession — просит имя по тексту задачи', async () => {
+  const sent = [];
+  const { startTaskSession } = loadPlugin({ requestUrl: async (r) => { sent.push(JSON.parse(r.body)); return { status: 200 }; } });
+  await startTaskSession({ settings: { projectCwd: '/vault' } },
+    { id: 'complex', prompt: '/do-task X, /head-session, /sess2task', nameText: 'X', nameHead: true });
+  assert.deepEqual(sent, [{
+    action: 'terminal-prompt', cwd: '/vault', prompt: '/do-task X, /head-session, /sess2task', nameText: 'X', nameHead: true,
+  }]);
 });
