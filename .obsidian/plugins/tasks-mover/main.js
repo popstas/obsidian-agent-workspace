@@ -668,11 +668,11 @@ const TASK_DATE_RE = /[ \t]*(?:➕|📅|✅)️?[ \t]*\d{4}-\d{2}-\d{2}/gu;
 // order. The prompt starts with /do-task <task>: a command at the start of the
 // message is invoked more reliably. do-task prepares the task itself when it
 // has no context note yet, so no mode asks for /prepare-task; the simple mode
-// skips the preparation. head-session renames itself, so only the simple mode
-// asks for /session-rename.
+// skips the preparation. No mode asks for /session-rename: w11m names the new
+// session from the task text (nameText, `-head` for the /head-session modes).
 const TASK_DO_PREFIX = '/do-task ';
 const TASK_DO_MODES = [
-  { id: 'simple', title: 'Простая задача', suffix: ', без prepare-task, /session-rename, /sess2task' },
+  { id: 'simple', title: 'Простая задача', suffix: ', без prepare-task, /sess2task' },
   { id: 'complex', title: 'Сложная задача', suffix: ', /head-session, /sess2task' },
   { id: 'autopilot', title: 'Автопилот', suffix: ', /head-session ap autoclose, /sess2task' },
   { id: 'brainstorm-autopilot', title: 'Brainstorming + Автопилот', suffix: ', /brainstorming, /head-session ap autoclose, /sess2task' },
@@ -697,23 +697,29 @@ function findTaskSession(lines, idx) {
   return name;
 }
 
-// Prompt for a new session: /do-task, the task text without the checkbox and
-// the Tasks date markers, plus the suffix of the mode (TASK_DO_MODES id,
-// default 'simple'). '' when no text is left or the mode is unknown.
-function taskDoPrompt(line, modeId = 'simple') {
-  const mode = TASK_DO_MODES.find(m => m.id === modeId);
-  if (!mode) return '';
-  const text = String(line || '')
+// The task text without the checkbox and the Tasks date markers.
+function taskDoText(line) {
+  return String(line || '')
     .replace(OPEN_TOP_TASK_RE, '')
     .replace(TASK_DATE_RE, '')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+// Prompt for a new session: /do-task, the task text, plus the suffix of the mode
+// (TASK_DO_MODES id, default 'simple'). '' when no text is left or the mode is
+// unknown.
+function taskDoPrompt(line, modeId = 'simple') {
+  const mode = TASK_DO_MODES.find(m => m.id === modeId);
+  if (!mode) return '';
+  const text = taskDoText(line);
   return text ? TASK_DO_PREFIX + text + mode.suffix : '';
 }
 
 // What «Сделать задачу» does for the line idx of fileName, or null when the
 // item is not shown: { kind: 'session', name } — open it;
-// { kind: 'new', modes: [{ id, title, prompt }] } — a submenu, one item a mode.
+// { kind: 'new', modes: [{ id, title, prompt, nameText, nameHead }] } — a submenu,
+// one item a mode.
 function taskDoTarget({ fileName, lines, idx, alive, projectCwd }) {
   if (fileName !== 'tasks.md' || alive !== true) return null;
   if (!isOpenTopTask(lines[idx])) return null;
@@ -721,7 +727,13 @@ function taskDoTarget({ fileName, lines, idx, alive, projectCwd }) {
   if (name) return { kind: 'session', name };
   if (!String(projectCwd || '').trim()) return null;
   if (!taskDoPrompt(lines[idx])) return null;
-  const modes = TASK_DO_MODES.map(m => ({ id: m.id, title: m.title, prompt: taskDoPrompt(lines[idx], m.id) }));
+  const modes = TASK_DO_MODES.map(m => ({
+    id: m.id,
+    title: m.title,
+    prompt: taskDoPrompt(lines[idx], m.id),
+    nameText: taskDoText(lines[idx]),
+    nameHead: m.suffix.includes('/head-session'),
+  }));
   return { kind: 'new', modes };
 }
 
@@ -866,16 +878,17 @@ function w11mRootUrl(url) {
   try { return new URL(url).origin + '/'; } catch (e) { return null; }
 }
 
-// New Claude Code session in projectCwd that starts with prompt (w11m
-// `terminal-prompt`: `claude -- "<prompt>"`, the session names itself).
-async function startTaskSession(plugin, prompt) {
+// New Claude Code session in projectCwd that starts with mode.prompt (w11m
+// `terminal-prompt`: `claude -- "<prompt>"`). w11m names it from nameText; an
+// older one ignores both name fields.
+async function startTaskSession(plugin, { prompt, nameText, nameHead }) {
   const cwd = (plugin.settings.projectCwd || '').trim();
   try {
     const res = await requestUrl({
       url: sessionOpenUrl(plugin),
       method: 'POST',
       contentType: 'application/json',
-      body: JSON.stringify({ action: 'terminal-prompt', cwd, prompt }),
+      body: JSON.stringify({ action: 'terminal-prompt', cwd, prompt, nameText, nameHead }),
       throw: false,
     });
     if (res.status === 200) { new Notice('Сделать: новая сессия'); return; }
@@ -1061,7 +1074,7 @@ module.exports = class TasksMoverPlugin extends Plugin {
         for (const mode of target.modes) {
           sub.addItem(i => i
             .setTitle(mode.title)
-            .onClick(() => startTaskSession(this, mode.prompt)));
+            .onClick(() => startTaskSession(this, mode)));
         }
       });
     }));
@@ -1313,6 +1326,7 @@ module.exports.isOpenTopTask = isOpenTopTask;
 module.exports.findTaskSession = findTaskSession;
 module.exports.taskDoPrompt = taskDoPrompt;
 module.exports.taskDoTarget = taskDoTarget;
+module.exports.startTaskSession = startTaskSession;
 module.exports.w11mRootUrl = w11mRootUrl;
 module.exports.getMoveBlock = getMoveBlock;
 module.exports.shiftFoldsForInsertedLine = shiftFoldsForInsertedLine;
