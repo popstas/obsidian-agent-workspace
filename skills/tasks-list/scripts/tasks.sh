@@ -31,20 +31,54 @@ check_text() {
   case $1 in *$'\n'*|*$'\r'*) die 2 "в тексте перевод строки" ;; esac
   case $1 in *[![:space:]]*) ;; *) die 2 "пустой текст" ;; esac
 }
+check_date() {
+  case $1 in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;; *) die 2 "дата не YYYY-MM-DD: $1" ;; esac
+}
+# Ведущий таб - уровнем глубже, больше одного не бывает.
+check_sub() {
+  check_text "$1"
+  case $1 in $'\t\t'*) die 2 "подпункт глубже одного таба" ;; esac
+}
+prev_day() {
+  local y=$((10#${1:0:4})) m=$((10#${1:5:2})) d=$((10#${1:8:2} - 1))
+  if [ $d -eq 0 ]; then
+    m=$((m - 1))
+    if [ $m -eq 0 ]; then m=12; y=$((y - 1)); fi
+    case $m in
+      4|6|9|11) d=30 ;;
+      2) d=28
+         if [ $((y % 4)) -eq 0 ] && { [ $((y % 100)) -ne 0 ] || [ $((y % 400)) -eq 0 ]; }; then d=29; fi ;;
+      *) d=31 ;;
+    esac
+  fi
+  printf '%04d-%02d-%02d' $y $m $d
+}
 
 pos=()
 used=''
 vaultarg=''
 all=0
+end=0
+to=week
+due=''
+date=''
+subs=''
 while [ $# -gt 0 ]; do
   case $1 in
-    --vault)
+    --vault|--to|--due|--date|--sub)
       [ $# -ge 2 ] && [ -n "$2" ] || die 2 "у $1 нет значения"
-      vaultarg=$2
+      case $1 in
+        --vault) vaultarg=$2 ;;
+        --to) check_text "$2"; to=$2 ;;
+        --due) check_date "$2"; due=$2 ;;
+        --date) check_date "$2"; date=$2 ;;
+        --sub) check_sub "$2"; subs=$subs$2$'\n' ;;
+      esac
       used="$used $1"; shift ;;
     --all) all=1; used="$used $1" ;;
+    --end) end=1; used="$used $1" ;;
     --*) die 2 "неизвестный флаг $1" ;;
-    *) check_text "$1"; pos+=("$1") ;;
+    *) pos+=("$1") ;;
   esac
   shift
 done
@@ -53,12 +87,20 @@ cmd=${pos[0]}
 case $cmd in
   list) allowed=''; want=1 ;;
   show|find) allowed='--all'; want=2 ;;
+  add) allowed='--to --end --due --sub'; want=2 ;;
+  sub) allowed='--all'; want=3 ;;
+  close) allowed='--date'; want=2 ;;
+  move) allowed=''; want=3 ;;
   *) die 2 "команды: list, show, find, add, sub, close, move" ;;
 esac
 [ ${#pos[@]} -eq $want ] || die 2 "$cmd: неверное число аргументов (кавычки?)"
 for f in $used; do
   case " --vault $allowed " in *" $f "*) ;; *) die 2 "$cmd не знает $f" ;; esac
 done
+[ $want -lt 2 ] || check_text "${pos[1]}"
+if [ $want -eq 3 ]; then
+  case $cmd in sub) check_sub "${pos[2]}" ;; *) check_text "${pos[2]}"; to=${pos[2]} ;; esac
+fi
 
 if [ -n "$vaultarg" ]; then
   vault=$(abspath "$vaultarg")
@@ -124,7 +166,11 @@ function block_end(i,   j, last) {
   }
   return last
 }
-function show(i) { print i ": " L[i] }
+# В командах записи отчёт копится: номера строк меняются до конца правки.
+function show(i) {
+  if (report) shown = shown i ": " L[i] "\n"
+  else print i ": " L[i]
+}
 # Номер задачи по названию: точное равенство главнее вхождения.
 function pick(q, mode,   i, t, ne, ns, E, S, M, m, msg) {
   q = title(q)
@@ -172,6 +218,219 @@ function do_find(q, all,   W, nw, i, j, k, e, hit, found, low) {
   }
   if (!found) die(1, "не найдено: " q)
 }
+function secname(s) {
+  sub(/^[ \t]+/, "", s)
+  sub(/[ \t]+$/, "", s)
+  sub(/:$/, "", s)
+  sub(/[ \t]+$/, "", s)
+  return lower(s)
+}
+function section(name,   i, list) {
+  for (i = fm + 1; i <= n; i++) {
+    if (substr(L[i], 1, 2) != "# ") continue
+    if ((secname(substr(L[i], 3)) "") == (secname(name) "")) return i
+    list = list "\n" L[i]
+  }
+  die(1, "нет раздела \"" name "\", есть:" list)
+}
+function section_of(i,   j) {
+  for (j = i; j > fm; j--) if (substr(L[j], 1, 2) == "# ") return j
+  return 0
+}
+# Куда вставлять в раздел с заголовком h: в week - перед первой открытой,
+# иначе (и без открытых) - после последней задачи, без задач - под заголовок.
+function insert_at(h, atend,   i, last, week) {
+  week = secname(substr(L[h], 3)) == "week"
+  for (i = h + 1; i <= n && substr(L[i], 1, 2) != "# "; i++) {
+    if (!is_task(i)) continue
+    if (week && !atend && !is_closed(i)) return i
+    last = i
+  }
+  return last ? block_end(last) + 1 : h + 1
+}
+# Вырезает строки a..b в B и BC, возвращает их число.
+function cut(a, b,   i, k) {
+  k = b - a + 1
+  for (i = a; i <= b; i++) { B[i - a + 1] = L[i]; BC[i - a + 1] = C[i] }
+  for (i = b + 1; i <= n; i++) { L[i - k] = L[i]; C[i - k] = C[i] }
+  n -= k
+  return k
+}
+function paste(at, k,   i) {
+  for (i = n; i >= at; i--) { L[i + k] = L[i]; C[i + k] = C[i] }
+  for (i = 1; i <= k; i++) { L[at + i - 1] = B[i]; C[at + i - 1] = BC[i] }
+  n += k
+}
+# Переносит блок задачи i в раздел h, возвращает новый номер её строки.
+function relocate(i, h,   k, at) {
+  k = cut(i, block_end(i))
+  if (h > i) h -= k
+  at = insert_at(h, 0)
+  paste(at, k)
+  return at
+}
+# Ничего менять не нужно: код 3, файл не переписывается.
+function unchanged(i) {
+  report = 0
+  show(i)
+  exit 3
+}
+# Вынимает из текста маркер с датой, дату кладёт в found.
+function take_date(s, mark,   left, right, d) {
+  found = ""
+  while (match(s, mark "[ \t]*[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]")) {
+    d = substr(s, RSTART + RLENGTH - 10, 10)
+    if (found == "") found = d
+    left = substr(s, 1, RSTART - 1)
+    right = substr(s, RSTART + RLENGTH)
+    sub(/[ \t]+$/, "", left)
+    sub(/^[ \t]+/, "", right)
+    s = left (left != "" && right != "" ? " " : "") right
+  }
+  sub(/^[ \t]+/, "", s)
+  sub(/[ \t]+$/, "", s)
+  return s
+}
+function do_add(   t, p, created, due, i, j, k, ns, S, s, deep, plain, h, at, dup) {
+  t = task
+  if (substr(t, 1, 2) == "- ") t = substr(t, 3)
+  p = checkbox(t)
+  if (p) t = substr(t, p + 1)
+  t = take_date(t, "➕")
+  created = found == "" ? ENVIRON["TL_TODAY"] : found
+  t = take_date(t, "📅")
+  due = ENVIRON["TL_DUE"]
+  if (found != "") {
+    if (due != "") die(2, "срок задан и в тексте, и в --due")
+    due = found
+  }
+  if (title(t) == "") die(2, "пустой текст")
+  for (i = fm + 1; i <= n; i++)
+    if (is_task(i) && !is_closed(i) && (title(L[i]) "") == (title(t) "")) dup = dup "\n" i ": " L[i]
+  if (dup != "") die(1, "такая открытая задача уже есть:" dup)
+  B[k = 1] = "- [ ] " t " ➕ " created (due == "" ? "" : " 📅 " due)
+  BC[1] = eol
+  ns = split(ENVIRON["TL_SUBS"], S, "\n")
+  for (j = 1; j < ns; j++) {
+    s = S[j]
+    deep = substr(s, 1, 1) == "\t"
+    if (deep) s = substr(s, 2)
+    if (substr(s, 1, 2) == "- ") s = substr(s, 3)
+    if (s ~ /^[ \t]*$/) die(2, "пустой подпункт")
+    if (deep && !plain) die(1, "подпункт с табом не под чем вложить")
+    if (!deep) plain = 1
+    B[++k] = (deep ? "\t\t- " : "\t- ") s
+    BC[k] = eol
+  }
+  h = section(ENVIRON["TL_TO"])
+  at = insert_at(h, ENVIRON["TL_END"] + 0)
+  paste(at, k)
+  for (j = at; j < at + k; j++) show(j)
+}
+function indent(s) {
+  match(s, /^[ \t]*/)
+  return substr(s, 1, RLENGTH)
+}
+function content(s) {
+  sub(/^[ \t]+- /, "", s)
+  sub(/[ \t]+$/, "", s)
+  return s
+}
+# Последняя строка k-го прямого подпункта вместе с вложенными.
+function item_end(k,   j) {
+  j = k < nd ? D[k + 1] - 1 : last_line
+  while (L[j] ~ /^[ \t]*$/) j--
+  return j
+}
+function do_sub(   i, j, k, t, deep, first, ind, p, child, at, found_k) {
+  i = need(task, all ? "any" : "open")
+  last_line = block_end(i)
+  t = ENVIRON["TL_TEXT"]
+  deep = substr(t, 1, 1) == "\t"
+  if (deep) t = substr(t, 2)
+  if (substr(t, 1, 2) == "- ") t = substr(t, 3)
+  sub(/[ \t]+$/, "", t)
+  if (t == "") die(2, "пустой подпункт")
+  # Прямые подпункты: с табом или с отступом первого из них.
+  for (j = i + 1; j <= last_line; j++) {
+    if (L[j] !~ /^[ \t]+- /) continue
+    ind = indent(L[j])
+    if (first == "") first = ind
+    if (ind == "\t" || ind == first) D[++nd] = j
+  }
+  if (deep) {
+    if (!nd) die(1, "подпункт с табом не под чем вложить")
+    p = D[nd]
+    for (j = p + 1; j <= last_line; j++) {
+      if (L[j] !~ /^[ \t]+- /) continue
+      ind = indent(L[j])
+      if (length(ind) <= length(indent(L[p]))) continue
+      if (child == "") child = ind
+      if ((ind == indent(L[p]) "\t" || ind == child) && (content(L[j]) "") == (t "")) unchanged(j)
+    }
+    at = last_line + 1
+  } else {
+    for (k = 1; k <= nd; k++) if ((content(L[D[k]]) "") == (t "")) unchanged(D[k])
+    at = last_line + 1
+    if (index(t, "Статус:") == 1) {
+      for (k = 1; k <= nd; k++)
+        if (index(content(L[D[k]]), "Статус:") == 1) {
+          L[D[k]] = indent(L[D[k]]) "- " t
+          show(D[k])
+          return
+        }
+      for (k = 1; k <= nd; k++) if (content(L[D[k]]) ~ /^(Сессия|Задача|Проект)( |:|$)/) found_k = k
+      at = found_k ? item_end(found_k) + 1 : i + 1
+    } else if (t ~ /^Сессия( |:)/) {
+      for (k = 1; k <= nd && content(L[D[k]]) ~ /^Сессия( |:|$)/; k++) found_k = k
+      at = found_k ? item_end(found_k) + 1 : i + 1
+    }
+  }
+  B[1] = (deep ? "\t\t- " : "\t- ") t
+  BC[1] = eol
+  paste(at, 1)
+  show(at)
+}
+function do_close(   i, j, s, p, line, was, h, stay, at, before) {
+  i = pick(task, "open")
+  if (!i) i = need(task, "closed")
+  was = is_closed(i)
+  line = before = L[i]
+  s = substr(line, 3)
+  p = checkbox(s)
+  if (!p) line = "- [x] " s
+  else if (substr(s, 1, p) != "[x]" && substr(s, 1, p) != "[X]") line = "- [x]" substr(s, p + 1)
+  if (line !~ /✅[ \t]*[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/) {
+    sub(/[ \t]+$/, "", line)
+    line = line " ✅ " ENVIRON["TL_DATE"]
+  }
+  L[i] = line
+  h = section("week")
+  # Закрытую раньше, которая уже в блоке закрытых week, не переставляем.
+  stay = was && section_of(i) == h
+  for (j = h + 1; stay && j < i; j++) if (is_task(j) && !is_closed(j)) stay = 0
+  at = stay ? i : relocate(i, h)
+  if (at == i && (line "") == (before "")) unchanged(i)
+  show(at)
+}
+function do_move(   i, h) {
+  i = need(task, "open")
+  h = section(ENVIRON["TL_TO"])
+  if (section_of(i) == h) unchanged(i)
+  show(relocate(i, h))
+}
+# Новый файл в TL_OUT; первой строкой stdout - его размер для проверки.
+function save(   i, out, size) {
+  out = ENVIRON["TL_OUT"]
+  size = length(bom)
+  for (i = 1; i <= n; i++) size += length(L[i]) + (i < n || final ? length(C[i]) + 1 : 0)
+  print "size " size
+  printf "%s", bom > out
+  for (i = 1; i <= n; i++)
+    if (i < n || final) printf "%s%s\n", L[i], C[i] > out
+    else printf "%s", L[i] > out
+  if (close(out) != 0) die(1, "не записать " out)
+}
 BEGIN {
   nu = split("A B C D E F G H I J K L M N O P Q R S T U V W X Y Z А Б В Г Д Е Ё Ж З И Й К Л М Н О П Р С Т У Ф Х Ц Ч Ш Щ Ъ Ы Ь Э Ю Я", UP, " ")
   split("a b c d e f g h i j k l m n o p q r s t u v w x y z а б в г д е ё ж з и й к л м н о п р с т у ф х ц ч ш щ ъ ы ь э ю я", LOW, " ")
@@ -187,6 +446,10 @@ END {
   fm = 0
   if (L[1] == "---")
     for (i = 2; i <= n; i++) if (L[i] == "---") { fm = i; break }
+  # Новые строки - с переводом строки первой строки файла.
+  eol = C[1]
+  final = ENVIRON["TL_FINAL"] + 0
+  if (!final && n) C[n] = eol
   cmd = ENVIRON["TL_CMD"]
   task = ENVIRON["TL_TASK"]
   all = ENVIRON["TL_ALL"] + 0
@@ -200,11 +463,73 @@ END {
     for (; i <= e; i++) show(i)
   } else if (cmd == "find") {
     do_find(task, all)
+  } else {
+    # Отчёт о правке идёт после строки с размером: копится и печатается в конце.
+    report = 1
+    if (cmd == "add") do_add()
+    else if (cmd == "sub") do_sub()
+    else if (cmd == "close") do_close()
+    else do_move()
+    save()
+    printf "%s", shown
   }
 }
 '
 
 # Файл - через stdin: путь с "=" awk принял бы за присваивание.
 # BINMODE: awk из Git Bash иначе съедает CR.
-TL_CMD=$cmd TL_TASK=${pos[1]} TL_ALL=$all \
-  awk -v BINMODE=3 "$prog" < "$file"
+run_awk() {
+  TL_CMD=$cmd TL_TASK=${pos[1]} TL_TEXT=${pos[2]} TL_ALL=$all TL_TO=$to TL_END=$end \
+  TL_DUE=$due TL_SUBS=$subs TL_TODAY=$today TL_DATE=$date TL_FINAL=$final TL_OUT=$tmp \
+    awk -v BINMODE=3 "$prog" < "$file"
+}
+
+case $cmd in
+  list|show|find) run_awk; exit ;;
+esac
+
+now=${TASKS_LIST_NOW:-$(date '+%Y-%m-%d %H:%M')}
+today=${now%% *}
+# До 06:00 идёт ещё вчерашний день.
+if [ -z "$date" ]; then
+  hour=${now#* }
+  if [ $((10#${hour%%:*})) -lt 6 ]; then date=$(prev_day "$today"); else date=$today; fi
+fi
+
+lock=$vault/.tasks.md.lock
+tmp=$vault/.tasks.md.tmp
+start=$SECONDS
+until mkdir "$lock" 2>/dev/null; do
+  # shortcut: двое, нашедшие один старый замок, могут снять свежий чужой -
+  # от потери правки тогда бережёт только сверка перед заменой.
+  if [ -n "$(find "$lock" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then
+    rmdir "$lock" 2>/dev/null || rm -f "$lock"
+  fi
+  [ $((SECONDS - start)) -le 5 ] || die 1 "tasks.md занят: $lock"
+  sleep 0.1
+done
+trap 'rm -f "$tmp"; rmdir "$lock"' EXIT
+trap 'exit 1' HUP INT TERM
+
+for attempt in 1 2 3; do
+  seen=$(cksum < "$file")
+  final=1
+  [ -z "$(tail -c 1 "$file")" ] || final=0
+  cp -p "$file" "$tmp" || die 1 "не записать $tmp"
+  report=$(run_awk)
+  rc=$?
+  if [ $rc -eq 3 ]; then printf '%s\n%s\n' "$report" "$file"; exit 0; fi
+  [ $rc -eq 0 ] || exit $rc
+  size=${report%%$'\n'*}
+  report=${report#*$'\n'}
+  [ "${size#size }" -eq $(($(wc -c < "$tmp"))) ] || die 1 "временный файл записан не целиком: $tmp"
+  [ "$(cksum < "$file")" = "$seen" ] || continue
+  # Симлинк заменять файлом нельзя: пишем сквозь него.
+  if [ -L "$file" ]; then cat "$tmp" > "$file"; else mv -f "$tmp" "$file"; fi || die 1 "не записать $file"
+  if [ -f "$vault/.claude/gen-tasks-json.cjs" ] && command -v node >/dev/null 2>&1; then
+    node "$vault/.claude/gen-tasks-json.cjs" >/dev/null 2>&1
+  fi
+  printf '%s\n%s\n' "$report" "$file"
+  exit 0
+done
+die 1 "tasks.md меняется во время записи, повтори команду"

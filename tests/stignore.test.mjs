@@ -77,6 +77,8 @@ const IGNORED = [
   '.obsidian/plugins/dataview/data.sync-conflict-20260801-120000-ABCDEFG.json',
   '.trash/Заметка.md',
   'files/tasks.json',
+  '.tasks.md.lock',
+  '.tasks.md.tmp',
   '.claude/settings.local.json',
   '.DS_Store',
   'Notes/2026/07/.DS_Store',
