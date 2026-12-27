@@ -26,6 +26,16 @@ test('у каждого скилла валидный frontmatter', () => {
   }
 });
 
+// Самый большой скилл на 27.12.2026 - monthly-review, 21,8 тыс. символов.
+test('SKILL.md не больше 22 000 символов', () => {
+  for (const name of skillNames()) {
+    const text = readFileSync(join(REPO, 'skills', name, 'SKILL.md'), 'utf8').replace(/\r\n/g, '\n');
+    const size = [...text].length;
+    assert.ok(size <= 22000,
+      `${name}: ${size} символов. Вынеси редкое в файл рядом, в SKILL.md оставь строку, когда его читать`);
+  }
+});
+
 test('Skills list.md актуален', () => {
   const onDisk = readFileSync(join(REPO, SKILLS_LIST), 'utf8');
   assert.equal(onDisk, renderSkillsList(),
