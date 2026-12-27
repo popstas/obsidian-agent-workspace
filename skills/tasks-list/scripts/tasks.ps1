@@ -269,6 +269,7 @@ function Add-Sub([string]$task, [string]$text, [bool]$all) {
     if ((Test-Same $ind "`t") -or (Test-Same $ind $first)) { $direct += $j }
   }
   $at = $end + 1
+  $prefix = "`t- "
   if ($deep) {
     if (-not $direct.Count) { Fail 1 'подпункт с табом не под чем вложить' }
     $p = $direct[$direct.Count - 1]
@@ -283,6 +284,8 @@ function Add-Sub([string]$task, [string]$text, [bool]$all) {
         Keep $j; return
       }
     }
+    # С отступом соседей; без них - таб сверх отступа родителя.
+    $prefix = if ($null -eq $child) { "$parent`t- " } else { "$child- " }
   } else {
     foreach ($j in $direct) { if (Test-Same (Get-SubText $L[$j]) $text) { Keep $j; return } }
     $after = -1
@@ -299,7 +302,6 @@ function Add-Sub([string]$task, [string]$text, [bool]$all) {
       $at = if ($after -ge 0) { (Get-ItemEnd $direct $after $end) + 1 } else { $i + 1 }
     }
   }
-  $prefix = if ($deep) { "`t`t- " } else { "`t- " }
   $L.Insert($at, $prefix + $text); $C.Insert($at, $script:eol)
   Show $at
 }
@@ -347,20 +349,32 @@ function Get-NewBytes {
   return , (New-Object System.Text.UTF8Encoding $false).GetBytes($sb.ToString())
 }
 
+# Замок брошен: не менялся дольше минуты.
+function Test-Old([string]$path) {
+  return ([IO.Directory]::Exists($path) -or [IO.File]::Exists($path)) -and
+    ([DateTime]::UtcNow - [IO.File]::GetLastWriteTimeUtc($path)).TotalSeconds -gt 60
+}
+function Remove-Lock([string]$path) {
+  if ([IO.Directory]::Exists($path)) { [IO.Directory]::Delete($path) } else { [IO.File]::Delete($path) }
+}
+function New-Lock([string]$path) {
+  return [IO.FileStream]::new($path, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write,
+    [IO.FileShare]::None, 1, [IO.FileOptions]::DeleteOnClose)
+}
+
 # Замок - файл того же имени, что каталог в tasks.sh: оба создаются атомарно и
 # исключают друг друга. DeleteOnClose убирает его и при аварийном выходе.
 function Get-Lock([string]$lock) {
   $watch = [Diagnostics.Stopwatch]::StartNew()
   while ($true) {
+    try { return New-Lock $lock } catch { }
+    # Старый замок снимает только взявший второй, .break, и возраст проверяет уже
+    # под ним: иначе двое снимут и свежий замок соседа.
     try {
-      return [IO.FileStream]::new($lock, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write,
-        [IO.FileShare]::None, 1, [IO.FileOptions]::DeleteOnClose)
-    } catch { }
-    try {
-      $isDir = [IO.Directory]::Exists($lock)
-      if (($isDir -or [IO.File]::Exists($lock)) -and
-          ([DateTime]::UtcNow - [IO.File]::GetLastWriteTimeUtc($lock)).TotalSeconds -gt 60) {
-        if ($isDir) { [IO.Directory]::Delete($lock) } else { [IO.File]::Delete($lock) }
+      if (Test-Old $lock) {
+        $guard = $null
+        try { $guard = New-Lock "$lock.break" } catch { if (Test-Old "$lock.break") { Remove-Lock "$lock.break" } }
+        if ($guard) { try { if (Test-Old $lock) { Remove-Lock $lock } } finally { $guard.Dispose() } }
       }
     } catch { }
     if ($watch.Elapsed.TotalSeconds -ge 5) { Fail 1 "tasks.md занят: $lock" }
@@ -472,11 +486,17 @@ function Invoke-Tasks([string[]]$argv) {
     $date = $clock.ToString('yyyy-MM-dd', $inv)
   }
 
-  $tmp = [IO.Path]::Combine($vault, '.tasks.md.tmp')
+  # Симлинк раскрываем: заменять надо цель, атомарно и из её же каталога.
+  $real = $file
+  while (($item = Get-Item -LiteralPath $real -Force).LinkType -ceq 'SymbolicLink') {
+    $real = [IO.Path]::GetFullPath([IO.Path]::Combine([IO.Path]::GetDirectoryName($real), [string]@($item.Target)[0]))
+  }
+  # Имя случайное: по заранее известному подсунули бы симлинк на чужой файл.
+  $tmp = [IO.Path]::Combine([IO.Path]::GetDirectoryName($real), ".tasks.md.tmp.$([Guid]::NewGuid().ToString('N'))")
   $held = Get-Lock ([IO.Path]::Combine($vault, '.tasks.md.lock'))
   try {
     for ($attempt = 1; $attempt -le 3; $attempt++) {
-      $seen = [IO.File]::ReadAllBytes($file)
+      $seen = [IO.File]::ReadAllBytes($real)
       Read-Tasks $seen
       $script:report = New-Object System.Collections.Generic.List[string]
       $script:changed = $true
@@ -489,12 +509,10 @@ function Invoke-Tasks([string[]]$argv) {
       if ($script:changed) {
         $new = Get-NewBytes
         [IO.File]::WriteAllBytes($tmp, $new)
-        $current = [IO.File]::ReadAllBytes($file)
+        $current = [IO.File]::ReadAllBytes($real)
         if (-not (Test-Same ([Convert]::ToBase64String($seen)) ([Convert]::ToBase64String($current)))) { continue }
         try {
-          # Симлинк заменять файлом нельзя: пишем сквозь него.
-          if ([IO.File]::GetAttributes($file) -band [IO.FileAttributes]::ReparsePoint) { [IO.File]::WriteAllBytes($file, $new) }
-          else { [IO.File]::Replace($tmp, $file, [NullString]::Value) }
+          [IO.File]::Replace($tmp, $real, [NullString]::Value)
         } catch {
           # Файл держит редактор или антивирус.
           if ($attempt -eq 3) { Fail 1 "не записать ${file}: $($_.Exception.Message)" }

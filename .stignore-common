@@ -89,11 +89,9 @@
 // Счётчик задач: пересобирается из tasks.md на каждой машине (.claude/gen-tasks-json.cjs).
 (?d)files/tasks.json
 (?d)**/files/tasks.json
-// Замок и временный файл tasks-list: живут доли секунды на пишущей машине.
-(?d).tasks.md.lock
-(?d)**/.tasks.md.lock
-(?d).tasks.md.tmp
-(?d)**/.tasks.md.tmp
+// Замки и временный файл tasks-list: живут доли секунды на пишущей машине.
+(?d).tasks.md.*
+(?d)**/.tasks.md.*
 
 // ---- Агенты и тулинг ----
 // settings.local.json — локальные разрешения агента, у каждой машины свои.

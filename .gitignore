@@ -1,9 +1,8 @@
 # Автогенерируется хуком из tasks.md
 files/tasks.json
 
-# Замок и временный файл tasks-list
-.tasks.md.lock
-.tasks.md.tmp
+# Замки и временный файл tasks-list
+.tasks.md.*
 
 # Связь .agents/skills → skills/ для Codex: symlink или junction, зависит от машины
 .agents/

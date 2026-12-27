@@ -27,6 +27,9 @@ up() {
   done
 }
 
+# Замок брошен: не менялся дольше минуты.
+old() { [ -n "$(find "$1" -maxdepth 0 -mmin +1 2>/dev/null)" ]; }
+
 check_text() {
   case $1 in *$'\n'*|*$'\r'*) die 2 "в тексте перевод строки" ;; esac
   case $1 in *[![:space:]]*) ;; *) die 2 "пустой текст" ;; esac
@@ -342,7 +345,7 @@ function item_end(k,   j) {
   while (L[j] ~ /^[ \t]*$/) j--
   return j
 }
-function do_sub(   i, j, k, t, deep, first, ind, p, child, at, found_k) {
+function do_sub(   i, j, k, t, deep, first, ind, p, child, at, found_k, prefix) {
   i = need(task, all ? "any" : "open")
   last_line = block_end(i)
   t = ENVIRON["TL_TEXT"]
@@ -358,6 +361,7 @@ function do_sub(   i, j, k, t, deep, first, ind, p, child, at, found_k) {
     if (first == "") first = ind
     if (ind == "\t" || ind == first) D[++nd] = j
   }
+  prefix = "\t- "
   if (deep) {
     if (!nd) die(1, "подпункт с табом не под чем вложить")
     p = D[nd]
@@ -369,6 +373,8 @@ function do_sub(   i, j, k, t, deep, first, ind, p, child, at, found_k) {
       if ((ind == indent(L[p]) "\t" || ind == child) && (content(L[j]) "") == (t "")) unchanged(j)
     }
     at = last_line + 1
+    # С отступом соседей; без них - таб сверх отступа родителя.
+    prefix = (child == "" ? indent(L[p]) "\t" : child) "- "
   } else {
     for (k = 1; k <= nd; k++) if ((content(L[D[k]]) "") == (t "")) unchanged(D[k])
     at = last_line + 1
@@ -386,7 +392,7 @@ function do_sub(   i, j, k, t, deep, first, ind, p, child, at, found_k) {
       at = found_k ? item_end(found_k) + 1 : i + 1
     }
   }
-  B[1] = (deep ? "\t\t- " : "\t- ") t
+  B[1] = prefix t
   BC[1] = eol
   paste(at, 1)
   show(at)
@@ -496,26 +502,40 @@ if [ -z "$date" ]; then
   if [ $((10#${hour%%:*})) -lt 6 ]; then date=$(prev_day "$today"); else date=$today; fi
 fi
 
+# Симлинк раскрываем: заменять надо цель, атомарно и из её же каталога.
+real=$file
+while [ -L "$real" ]; do
+  link=$(readlink "$real")
+  case $link in /*|?:/*) real=$link ;; *) real=${real%/*}/$link ;; esac
+done
+
 lock=$vault/.tasks.md.lock
-tmp=$vault/.tasks.md.tmp
 start=$SECONDS
 until mkdir "$lock" 2>/dev/null; do
-  # shortcut: двое, нашедшие один старый замок, могут снять свежий чужой -
-  # от потери правки тогда бережёт только сверка перед заменой.
-  if [ -n "$(find "$lock" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then
-    rmdir "$lock" 2>/dev/null || rm -f "$lock"
+  # Старый замок снимает только взявший второй, .break, и возраст проверяет уже
+  # под ним: иначе двое снимут и свежий замок соседа.
+  if old "$lock"; then
+    if mkdir "$lock.break" 2>/dev/null; then
+      if old "$lock"; then rmdir "$lock" 2>/dev/null || rm -f "$lock"; fi
+      rmdir "$lock.break"
+    elif old "$lock.break"; then
+      rmdir "$lock.break"
+    fi
   fi
   [ $((SECONDS - start)) -le 5 ] || die 1 "tasks.md занят: $lock"
   sleep 0.1
 done
-trap 'rm -f "$tmp"; rmdir "$lock"' EXIT
+tmp=''
+trap '[ -z "$tmp" ] || rm -f "$tmp"; rmdir "$lock"' EXIT
 trap 'exit 1' HUP INT TERM
+# Имя случайное: по заранее известному подсунули бы симлинк на чужой файл.
+tmp=$(mktemp "${real%/*}/.tasks.md.tmp.XXXXXX") || die 1 "не создать временный файл рядом с $real"
 
 for attempt in 1 2 3; do
-  seen=$(cksum < "$file")
+  seen=$(cksum < "$real")
   final=1
-  [ -z "$(tail -c 1 "$file")" ] || final=0
-  cp -p "$file" "$tmp" || die 1 "не записать $tmp"
+  [ -z "$(tail -c 1 "$real")" ] || final=0
+  cp -p "$real" "$tmp" || die 1 "не записать $tmp"
   report=$(run_awk)
   rc=$?
   if [ $rc -eq 3 ]; then printf '%s\n%s\n' "$report" "$file"; exit 0; fi
@@ -523,9 +543,8 @@ for attempt in 1 2 3; do
   size=${report%%$'\n'*}
   report=${report#*$'\n'}
   [ "${size#size }" -eq $(($(wc -c < "$tmp"))) ] || die 1 "временный файл записан не целиком: $tmp"
-  [ "$(cksum < "$file")" = "$seen" ] || continue
-  # Симлинк заменять файлом нельзя: пишем сквозь него.
-  if [ -L "$file" ]; then cat "$tmp" > "$file"; else mv -f "$tmp" "$file"; fi || die 1 "не записать $file"
+  [ "$(cksum < "$real")" = "$seen" ] || continue
+  mv -f "$tmp" "$real" || die 1 "не записать $file"
   if [ -f "$vault/.claude/gen-tasks-json.cjs" ] && command -v node >/dev/null 2>&1; then
     node "$vault/.claude/gen-tasks-json.cjs" >/dev/null 2>&1
   fi

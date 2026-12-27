@@ -5,7 +5,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync, copyFileSync,
-  symlinkSync, realpathSync, readdirSync, existsSync, utimesSync, lstatSync,
+  symlinkSync, realpathSync, readdirSync, existsSync, utimesSync, lstatSync, statSync,
 } from 'node:fs';
 import { execFile, execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
@@ -552,6 +552,40 @@ each('замок: чужой ждёт и отказывает, старше ми
   wrote(r, v, ['add', 'x']);
 });
 
+each('замок: старый снимает только взявший .break - свежий чужой не снесут', (r) => {
+  const v = vault(BASE);
+  const lock = join(v, '.tasks.md.lock');
+  mkdirSync(lock);
+  const old = new Date(Date.now() - 10 * 60 * 1000);
+  utimesSync(lock, old, old);
+  mkdirSync(`${lock}.break`); // другой писатель снимает прямо сейчас
+  assert.match(fail(r, v, ['add', 'x'], 1), /занят/);
+  assert.ok(existsSync(lock), 'сняли замок без .break');
+  utimesSync(`${lock}.break`, old, old); // тот писатель упал
+  wrote(r, v, ['add', 'x']);
+});
+
+each('временный файл с угадываемым именем не подсунуть', (r, t) => {
+  if (process.platform === 'win32') return t.skip('симлинк на файл в Windows требует прав');
+  const v = vault(BASE);
+  const victim = join(tempDir(), 'victim');
+  writeFileSync(victim, 'не трогать');
+  symlinkSync(victim, join(v, '.tasks.md.tmp'));
+  ok(r, v, ['add', 'x']);
+  assert.equal(readFileSync(victim, 'utf8'), 'не трогать');
+});
+
+each('sub с табом - глубже родителя с любым отступом', (r) => {
+  const eight = ' '.repeat(8);
+  const v = vault(lines('# Week:', '- [ ] a', `${eight}- родитель`));
+  wrote(r, v, ['sub', 'a', '\tглубже']);
+  assert.equal(read(v), lines('# Week:', '- [ ] a', `${eight}- родитель`, `${eight}\t- глубже`));
+  // есть вложенные - новый с их отступом
+  const w = vault(lines('# Week:', '- [ ] a', '    - родитель', `${eight}- первый`));
+  wrote(r, w, ['sub', 'a', '\tвторой']);
+  assert.equal(read(w), lines('# Week:', '- [ ] a', '    - родитель', `${eight}- первый`, `${eight}- второй`));
+});
+
 each('после записи зовётся gen-tasks-json, его ошибка не влияет', (r) => {
   const v = vault(BASE);
   mkdirSync(join(v, '.claude'));
@@ -569,8 +603,10 @@ each('tasks.md-симлинк остаётся симлинком', (r, t) => {
   const real = join(tempDir(), 'real.md');
   writeFileSync(real, BASE);
   symlinkSync(real, join(v, 'tasks.md'));
+  const { ino } = statSync(real);
   wrote(r, v, ['add', 'x']);
   assert.ok(lstatSync(join(v, 'tasks.md')).isSymbolicLink());
+  assert.notEqual(statSync(real).ino, ino, 'цель переписана поверх, а не заменена атомарно');
   assert.match(readFileSync(real, 'utf8'), /- \[ \] x /);
 });
 
