@@ -493,7 +493,8 @@ function Invoke-Tasks([string[]]$argv) {
   }
   # Имя случайное: по заранее известному подсунули бы симлинк на чужой файл.
   $tmp = [IO.Path]::Combine([IO.Path]::GetDirectoryName($real), ".tasks.md.tmp.$([Guid]::NewGuid().ToString('N'))")
-  $held = Get-Lock ([IO.Path]::Combine($vault, '.tasks.md.lock'))
+  # Замок - рядом с целью: общий tasks.md двух вольтов пишут по очереди.
+  $held = Get-Lock ([IO.Path]::Combine([IO.Path]::GetDirectoryName($real), '.tasks.md.lock'))
   try {
     for ($attempt = 1; $attempt -le 3; $attempt++) {
       $seen = [IO.File]::ReadAllBytes($real)

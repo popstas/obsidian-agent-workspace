@@ -608,6 +608,10 @@ each('tasks.md-симлинк остаётся симлинком', (r, t) => {
   assert.ok(lstatSync(join(v, 'tasks.md')).isSymbolicLink());
   assert.notEqual(statSync(real).ino, ino, 'цель переписана поверх, а не заменена атомарно');
   assert.match(readFileSync(real, 'utf8'), /- \[ \] x /);
+
+  // замок - рядом с целью: два вольта с общим tasks.md исключают друг друга
+  mkdirSync(join(dirname(real), '.tasks.md.lock'));
+  assert.match(fail(r, v, ['add', 'y'], 1), /занят/);
 });
 
 // Чужой писатель (редактор, синк) замка не берёт: подменяем awk так, чтобы он

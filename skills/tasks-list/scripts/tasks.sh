@@ -509,7 +509,8 @@ while [ -L "$real" ]; do
   case $link in /*|?:/*) real=$link ;; *) real=${real%/*}/$link ;; esac
 done
 
-lock=$vault/.tasks.md.lock
+# Замок - рядом с целью: общий tasks.md двух вольтов пишут по очереди.
+lock=${real%/*}/.tasks.md.lock
 start=$SECONDS
 until mkdir "$lock" 2>/dev/null; do
   # Старый замок снимает только взявший второй, .break, и возраст проверяет уже
@@ -532,7 +533,7 @@ trap 'exit 1' HUP INT TERM
 tmp=$(mktemp "${real%/*}/.tasks.md.tmp.XXXXXX") || die 1 "не создать временный файл рядом с $real"
 
 for attempt in 1 2 3; do
-  seen=$(cksum < "$real")
+  seen=$(cksum < "$real") || die 1 "не прочитать $file"
   final=1
   [ -z "$(tail -c 1 "$real")" ] || final=0
   cp -p "$real" "$tmp" || die 1 "не записать $tmp"
@@ -543,7 +544,8 @@ for attempt in 1 2 3; do
   size=${report%%$'\n'*}
   report=${report#*$'\n'}
   [ "${size#size }" -eq $(($(wc -c < "$tmp"))) ] || die 1 "временный файл записан не целиком: $tmp"
-  [ "$(cksum < "$real")" = "$seen" ] || continue
+  sum=$(cksum < "$real") || die 1 "не прочитать $file"
+  [ "$sum" = "$seen" ] || continue
   mv -f "$tmp" "$real" || die 1 "не записать $file"
   if [ -f "$vault/.claude/gen-tasks-json.cjs" ] && command -v node >/dev/null 2>&1; then
     node "$vault/.claude/gen-tasks-json.cjs" >/dev/null 2>&1
