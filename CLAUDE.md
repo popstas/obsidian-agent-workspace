@@ -19,6 +19,7 @@
 Операции с задачами идут через скиллы, а не через ручную правку файлов: они держат лестницу, зеркалирование проектов и логи согласованными. Полный список с описаниями — [[Skills list]].
 
 - Ежедневно: `create-task` (короткое имя - `new-task`), `close-task`, `worklog`, `prepare-task`, `do-task`, `list-tasks`, `decompose`
+- Команды над `tasks.md`: `tasks-list` - `tasks.md` читай и правь через него, не читай целиком
 - Отложенное: `snoozed-task`, `snoozed-review`
 - Ревью: `weekly-review` / `weekly-report`, `monthly-review`
 - Vault: `obsidian-vault`, `learn`, `sync-conflicts` — разобрать конфликтные копии Syncthing с бэкапом, `shared-data` — подключить папку общих данных вне vault (общий диск), только для чтения

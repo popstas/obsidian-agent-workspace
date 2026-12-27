@@ -554,6 +554,7 @@ Every skill is a slash command named after itself:
 * `/prepare-task` to research a task before doing it, `/prepare-task all` for every task not researched yet;
 * `/do-task` to do a task in this session, the first on the list if none is named;
 * `/decompose` to break a large task into steps;
+* `/tasks-list` for commands over `tasks.md`: find, add, close or move a task; the agent calls them on its own;
 * `/snoozed-task` and `/snoozed-review` to snooze a task and to go through the ones that came due;
 * `/weekly-report` and `/weekly-review` for the weekly report and the weekly review;
 * `/monthly-review` for the monthly review;

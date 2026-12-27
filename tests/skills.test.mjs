@@ -8,7 +8,7 @@ import { REPO, SKILLS_LIST, skillNames, frontmatter, renderSkillsList } from '..
 const EXPECTED = [
   'askme', 'close-task', 'create-task', 'decompose', 'demo-content-delete', 'do-task',
   'learn', 'list-tasks', 'monthly-review', 'new-task', 'obsidian-vault', 'prepare-task',
-  'shared-data', 'snoozed-review', 'snoozed-task', 'sync-conflicts', 'vault-connect',
+  'shared-data', 'snoozed-review', 'snoozed-task', 'sync-conflicts', 'tasks-list', 'vault-connect',
   'weekly-report', 'weekly-review', 'worklog',
 ];
 
@@ -40,6 +40,12 @@ test('Skills list.md актуален', () => {
   const onDisk = readFileSync(join(REPO, SKILLS_LIST), 'utf8');
   assert.equal(onDisk, renderSkillsList(),
     'Skills list.md устарел — запусти npm run gen:skills-list');
+});
+
+// Зовётся перед каждым обращением к tasks.md и грузится почти в каждой сессии.
+test('tasks-list остаётся коротким', () => {
+  const text = readFileSync(join(REPO, 'skills', 'tasks-list', 'SKILL.md'), 'utf8');
+  assert.ok(text.length <= 1200, `tasks-list/SKILL.md: ${text.length} знаков, предел 1200`);
 });
 
 test('new-task - тонкая ссылка на create-task', () => {

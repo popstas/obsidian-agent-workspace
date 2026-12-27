@@ -17,11 +17,11 @@
   "setupDocs": [
     {
       "path": "README.md",
-      "sha256": "b2fae0d5959be2d74c96f215b213d2200c4a0e90ffcddcf6b9f8d2efe0adf327"
+      "sha256": "0979cd5849fd44a0ffbc88b25f7401bcb85467d28ab5c4a8aca5d8a5866f2953"
     },
     {
       "path": "README_ru.md",
-      "sha256": "0fe4142b60003be60b1731aeb408c69e0fada3c6b63f09e419d53a7273eaad20"
+      "sha256": "cebd6400da488c3d1b72f226cbe3bcb33d6610fe0feafe5258b0f8ce7410cf8d"
     },
     {
       "path": "INTEGRATION.md",
