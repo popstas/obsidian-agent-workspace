@@ -228,7 +228,8 @@ const leftovers = (v) => readdirSync(v).filter((n) => n.startsWith('.tasks.md'))
 function wrote(r, v, args, opts) {
   const out = ok(r, v, args, opts).split('\n');
   assert.equal(out.pop(), '');
-  assert.equal(realpathSync(out.pop()), realpathSync(join(v, 'tasks.md')));
+  // native раскрывает короткие имена Windows (RUNNER~1): PowerShell печатает длинные.
+  assert.equal(realpathSync.native(out.pop()), realpathSync.native(join(v, 'tasks.md')));
   assert.deepEqual(leftovers(v), [], 'после записи остались замок или временный файл');
   return out.map((l) => `${l}\n`).join('');
 }
