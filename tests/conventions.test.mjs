@@ -312,8 +312,9 @@ test('образец конфига лежит в .workspace', () => {
 // одноразового demo-content-delete и тонкого new-task, который целиком отсылает
 // к create-task) читает свой раздел в .workspace/skill-overrides.md. Строка одна
 // на все скиллы — её же ищет агент, когда решает, куда записать просьбу
-// «поменяй, как работает скилл».
-const OVERRIDES_EXEMPT = new Set(['demo-content-delete', 'new-task']);
+// «поменяй, как работает скилл». tasks-list тоже без неё: он короткий и
+// грузится в каждой сессии.
+const OVERRIDES_EXEMPT = new Set(['demo-content-delete', 'new-task', 'tasks-list']);
 const overridesLine = (name) =>
   `Переопределения вольта: прочитай раздел \`## ${name}\` в \`.workspace/skill-overrides.md\`, если он есть. Правила оттуда главнее этого файла. Подробности - \`obsidian-vault/skill-overrides.md\`.`;
 
