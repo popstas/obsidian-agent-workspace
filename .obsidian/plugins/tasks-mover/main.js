@@ -673,9 +673,9 @@ const TASK_DATE_RE = /[ \t]*(?:➕|📅|✅)️?[ \t]*\d{4}-\d{2}-\d{2}/gu;
 const TASK_DO_PREFIX = '/do-task ';
 const TASK_DO_MODES = [
   { id: 'simple', title: 'Простая задача', suffix: ', без prepare-task, /sess2task' },
-  { id: 'complex', title: 'Сложная задача', suffix: ', /head-session, /sess2task' },
-  { id: 'autopilot', title: 'Автопилот', suffix: ', /head-session ap autoclose, /sess2task' },
-  { id: 'brainstorm-autopilot', title: 'Brainstorming + Автопилот', suffix: ', /brainstorming, /head-session ap autoclose, /sess2task' },
+  { id: 'complex', title: 'Сложная задача', suffix: ', /head-session autoclose background, /sess2task' },
+  { id: 'autopilot', title: 'Автопилот', suffix: ', /head-session ap autoclose background, /sess2task' },
+  { id: 'brainstorm-autopilot', title: 'Brainstorming + Автопилот', suffix: ', /brainstorming, /head-session ap autoclose background, /sess2task' },
 ];
 
 // An open (`- [ ] `) task at indent 0 — subtasks and done tasks do not count.
