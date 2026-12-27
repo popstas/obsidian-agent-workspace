@@ -718,7 +718,7 @@ function taskDoPrompt(line, modeId = 'simple') {
 
 // What «Сделать задачу» does for the line idx of fileName, or null when the
 // item is not shown: { kind: 'session', name } — open it;
-// { kind: 'new', modes: [{ id, title, prompt, nameText, nameHead }] } — a submenu,
+// { kind: 'new', modes: [{ id, title, prompt, nameText, nameHead, background }] } — a submenu,
 // one item a mode.
 function taskDoTarget({ fileName, lines, idx, alive, projectCwd }) {
   if (fileName !== 'tasks.md' || alive !== true) return null;
@@ -733,6 +733,7 @@ function taskDoTarget({ fileName, lines, idx, alive, projectCwd }) {
     prompt: taskDoPrompt(lines[idx], m.id),
     nameText: taskDoText(lines[idx]),
     nameHead: m.suffix.includes('/head-session'),
+    background: m.suffix.includes(' background'),
   }));
   return { kind: 'new', modes };
 }
@@ -879,16 +880,16 @@ function w11mRootUrl(url) {
 }
 
 // New Claude Code session in projectCwd that starts with mode.prompt (w11m
-// `terminal-prompt`: `claude -- "<prompt>"`). w11m names it from nameText; an
-// older one ignores both name fields.
-async function startTaskSession(plugin, { prompt, nameText, nameHead }) {
+// `terminal-prompt`: `claude -- "<prompt>"`). w11m names it from nameText and
+// with background opens its window hidden; an older one ignores these fields.
+async function startTaskSession(plugin, { prompt, nameText, nameHead, background }) {
   const cwd = (plugin.settings.projectCwd || '').trim();
   try {
     const res = await requestUrl({
       url: sessionOpenUrl(plugin),
       method: 'POST',
       contentType: 'application/json',
-      body: JSON.stringify({ action: 'terminal-prompt', cwd, prompt, nameText, nameHead }),
+      body: JSON.stringify({ action: 'terminal-prompt', cwd, prompt, nameText, nameHead, background }),
       throw: false,
     });
     if (res.status === 200) { new Notice('Сделать: новая сессия'); return; }
