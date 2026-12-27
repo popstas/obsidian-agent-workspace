@@ -268,6 +268,8 @@ test('tasks-mover: taskDoTarget — когда пункт есть и что д�
   assert.deepEqual(fresh.modes.map(m => [m.nameText, m.nameHead]),
     [['Задача B', false], ['Задача B', true], ['Задача B', true], ['Задача B', true]],
     'имя — по тексту задачи без префикса и хвоста, -head у режимов с /head-session');
+  assert.deepEqual(fresh.modes.map(m => m.background), [false, true, true, true],
+    'окно скрыто у режимов со словом background');
 
   const dated = taskDoTarget({ ...base, lines: ['- [ ] Задача E ➕ 2026-12-01 📅 2026-12-10'], idx: 0 });
   assert.deepEqual(dated.modes.map(m => m.prompt), [
@@ -503,12 +505,12 @@ test('tasks-mover: tasksPositions — пункт Waiting есть только �
   assert.deepEqual(positions(['Week:', 'Week+']), ['Week begin', 'Week end', 'Week+ begin', 'Week+ end']);
 });
 
-test('tasks-mover: startTaskSession — просит имя по тексту задачи', async () => {
+test('tasks-mover: startTaskSession — просит имя по тексту задачи и скрытый запуск', async () => {
   const sent = [];
   const { startTaskSession } = loadPlugin({ requestUrl: async (r) => { sent.push(JSON.parse(r.body)); return { status: 200 }; } });
   await startTaskSession({ settings: { projectCwd: '/vault' } },
-    { id: 'complex', prompt: '/do-task X, /head-session autoclose background, /sess2task', nameText: 'X', nameHead: true });
+    { id: 'complex', prompt: '/do-task X, /head-session autoclose background, /sess2task', nameText: 'X', nameHead: true, background: true });
   assert.deepEqual(sent, [{
-    action: 'terminal-prompt', cwd: '/vault', prompt: '/do-task X, /head-session autoclose background, /sess2task', nameText: 'X', nameHead: true,
+    action: 'terminal-prompt', cwd: '/vault', prompt: '/do-task X, /head-session autoclose background, /sess2task', nameText: 'X', nameHead: true, background: true,
   }]);
 });
