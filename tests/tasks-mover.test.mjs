@@ -8,7 +8,7 @@ import { REPO } from '../scripts/lib/repo.mjs';
 // main.js плагина — CommonJS с require('obsidian'), которого вне Obsidian нет.
 // Грузим его в песочнице с заглушками модулей и берём чистые функции,
 // которые плагин выставляет на module.exports.
-function loadPlugin(obsidian = {}) {
+function loadPlugin(obsidian = {}, globals = {}) {
   const src = readFileSync(join(REPO, '.obsidian', 'plugins', 'tasks-mover', 'main.js'), 'utf8');
   const stub = new Proxy(obsidian, { get: (o, k) => o[k] ?? class {} });
   const module = { exports: {} };
@@ -16,7 +16,7 @@ function loadPlugin(obsidian = {}) {
     if (id === 'obsidian') return stub;
     throw new Error(`no module ${id} in tests`); // @codemirror/* — плагин обязан пережить отсутствие
   };
-  vm.runInNewContext(src, { module, exports: module.exports, require, URL }); // URL — глобальный в Obsidian
+  vm.runInNewContext(src, { module, exports: module.exports, require, URL, ...globals }); // URL — глобальный в Obsidian
   return module.exports;
 }
 
@@ -513,4 +513,203 @@ test('tasks-mover: startTaskSession — просит имя по тексту з
   assert.deepEqual(sent, [{
     action: 'terminal-prompt', cwd: '/vault', prompt: '/do-task X, /head-session autoclose background, /sess2task', nameText: 'X', nameHead: true, background: true,
   }]);
+});
+
+// ---- альтернативная модель по Ctrl и команда «Сделать задачу» ----------------
+
+const plain = v => JSON.parse(JSON.stringify(v)); // из realm песочницы vm
+const MODE = { id: 'simple', title: 'Простая задача', prompt: '/do-task X', nameText: 'X', nameHead: false, background: false };
+const NEW_SESSION = 'Сделать: новая сессия';
+
+// плагин с записью POST-запросов и уведомлений; GET (проверка w11m) падает — менеджер «лежит»
+function loadSpy(obsidian = {}, globals) {
+  const sent = [];
+  const notices = [];
+  const loaded = loadPlugin({
+    requestUrl: async (r) => {
+      if (!r.body) throw new Error('down');
+      sent.push(JSON.parse(r.body));
+      return { status: 200 };
+    },
+    Notice: class { constructor(text) { notices.push(text); } },
+    ...obsidian,
+  }, globals);
+  return { loaded, sent, notices };
+}
+
+function fakeMenu(extra = {}) {
+  return {
+    items: [],
+    addItem(build) {
+      const item = {
+        setTitle(t) { this.title = t; return this; },
+        setDisabled(d) { this.disabled = d; return this; },
+        onClick(f) { this.click = f; return this; },
+      };
+      build(item);
+      this.items.push(item);
+      return this;
+    },
+    ...extra,
+  };
+}
+
+test('tasks-mover: altModelFor — модель только с Ctrl или Cmd', () => {
+  const { altModelFor } = plugin;
+  assert.equal(altModelFor({ ctrlKey: true }, 'sonnet'), 'sonnet');
+  assert.equal(altModelFor({ metaKey: true }, 'sonnet'), 'sonnet');
+  for (const evt of [{}, undefined, { shiftKey: true }]) assert.equal(altModelFor(evt, 'sonnet'), '');
+  assert.equal(altModelFor({ ctrlKey: true }, '  '), '');
+  assert.equal(altModelFor({ ctrlKey: true }, undefined), '');
+  assert.equal(altModelFor({ ctrlKey: true }, ' sonnet '), 'sonnet');
+});
+
+test('tasks-mover: startTaskSession — model в запросе только когда задана', async () => {
+  const { loaded, sent, notices } = loadSpy();
+  const host = { settings: { projectCwd: '/vault' } };
+  await loaded.startTaskSession(host, MODE, 'sonnet');
+  await loaded.startTaskSession(host, MODE);
+  await loaded.startTaskSession(host, MODE, '');
+  assert.equal(sent[0].model, 'sonnet');
+  assert.deepEqual(sent.map(b => 'model' in b), [true, false, false]);
+  assert.deepEqual(notices, [`${NEW_SESSION} (sonnet)`, NEW_SESSION, NEW_SESSION]);
+});
+
+test('tasks-mover: addTaskDoItems — режимы, подсказка про Ctrl, клик и Ctrl+Enter', async () => {
+  const { loaded, sent } = loadSpy();
+  const { modes } = loaded.taskDoTarget({ fileName: 'tasks.md', lines: TASKS, idx: 5, alive: true, projectCwd: '/vault' });
+  const keys = [];
+  const menu = fakeMenu({
+    scope: { register: (modifiers, key, run) => keys.push({ modifiers, key, run }) },
+    onEnter: evt => menu.items[2].click(evt),
+  });
+  loaded.addTaskDoItems({ settings: { projectCwd: '/vault', altModel: 'sonnet' } }, menu, modes);
+  assert.deepEqual(menu.items.map(i => i.title),
+    ['Простая задача', 'Сложная задача', 'Автопилот', 'Brainstorming + Автопилот', 'Ctrl - sonnet']);
+  assert.equal(menu.items[4].disabled, true);
+
+  await menu.items[1].click({ ctrlKey: true });
+  await menu.items[1].click({});
+  assert.equal(sent[0].model, 'sonnet');
+  assert.equal('model' in sent[1], false);
+
+  assert.deepEqual(plain(keys.map(k => [k.modifiers, k.key])), [[['Mod'], 'Enter']]);
+  await keys[0].run({ ctrlKey: true });
+  assert.deepEqual([sent[2].model, sent[2].prompt], ['sonnet', modes[2].prompt]);
+});
+
+test('tasks-mover: addTaskDoItems — пустая altModel без подсказки, меню без scope не падает', async () => {
+  const { loaded, sent } = loadSpy();
+  const menu = fakeMenu();
+  loaded.addTaskDoItems({ settings: { projectCwd: '/vault', altModel: '' } }, menu, [MODE]);
+  assert.deepEqual(menu.items.map(i => i.title), ['Простая задача']);
+  await menu.items[0].click({ ctrlKey: true });
+  assert.equal('model' in sent[0], false);
+
+  const mac = fakeMenu();
+  loadSpy({ Platform: { isMacOS: true } }).loaded
+    .addTaskDoItems({ settings: { altModel: 'sonnet' } }, mac, [MODE]);
+  assert.equal(mac.items[1].title, 'Cmd - sonnet');
+});
+
+// настоящий onload с заглушками Obsidian и window: команды, меню, вкладка настроек
+async function loadOnload(data) {
+  const commands = {};
+  const menus = [];
+  const tabs = [];
+  const spy = loadSpy({
+    Plugin: class {
+      async loadData() { return data; }
+      async saveData() {}
+      addCommand(c) { commands[c.id] = c; }
+      addSettingTab(tab) { tabs.push(tab); }
+      registerInterval() {}
+      registerEvent() {}
+      registerEditorExtension() {}
+      registerMarkdownPostProcessor() {}
+    },
+    PluginSettingTab: class {},
+    Menu: class {
+      constructor() {
+        const menu = fakeMenu({ showAtPosition(p) { this.at = p; } });
+        menus.push(menu);
+        return menu;
+      }
+    },
+    Setting: class {
+      constructor(el) { this.el = el; }
+      setName(name) { this.name = name; return this; }
+      setDesc(desc) { this.desc = desc; return this; }
+      addText(build) {
+        const field = this.el.fields[this.name] = { desc: this.desc };
+        const text = {
+          setPlaceholder() { return this; },
+          setValue(v) { field.value = v; return this; },
+          onChange(f) { field.change = f; return this; },
+        };
+        build(text);
+        return this;
+      }
+    },
+  }, { window: { setInterval() {}, innerWidth: 800, innerHeight: 600 } });
+  const instance = new spy.loaded();
+  instance.app = { workspace: { on() {}, onLayoutReady() {} }, vault: { on() {} } };
+  await instance.onload();
+  return { ...spy, instance, commands, menus, tabs };
+}
+
+const fakeEditor = (lines, line, cm) => ({
+  cm,
+  lineCount: () => lines.length,
+  getLine: i => lines[i],
+  getCursor: () => ({ line, ch: 0 }),
+  posToOffset: () => 0,
+});
+const TASKS_FILE = { file: { name: 'tasks.md' } };
+
+test('tasks-mover: команда do-task — где доступна, меню у курсора, открытие сессии', async () => {
+  const { commands, menus, sent } = await loadOnload({ projectCwd: '/vault' });
+  const cmd = commands['do-task'];
+  assert.deepEqual([cmd.name, cmd.icon], ['Сделать задачу', 'play']);
+  assert.deepEqual(plain(cmd.hotkeys), [{ modifiers: ['Mod', 'Shift'], key: 'C' }]);
+
+  const run = (checking, idx, ctx = TASKS_FILE, cm) => cmd.editorCheckCallback(checking, fakeEditor(TASKS, idx, cm), ctx);
+  for (const idx of [0, 2, 6, 7]) assert.equal(run(true, idx), false, String(idx));
+  assert.equal(run(true, 5, { file: { name: 'projects.md' } }), false);
+  assert.equal(run(true, 5, { file: null }), false);
+  assert.equal(run(true, 5), true);
+  assert.equal(menus.length, 0, 'проверка ничего не открывает');
+
+  // w11m не отвечает (GET падает), а меню всё равно открывается
+  assert.equal(run(false, 5), true);
+  assert.equal(menus[0].items[4].title, 'Ctrl - sonnet', 'модель по умолчанию');
+  assert.deepEqual(plain(menus[0].at), { x: 400, y: 300 });
+  run(false, 5, TASKS_FILE, { coordsAtPos: () => ({ left: 10, bottom: 20 }) });
+  assert.deepEqual(plain(menus[1].at), { x: 10, y: 20 });
+
+  run(false, 1);
+  assert.deepEqual(sent, [{ id: 'second-a', action: 'terminal' }]);
+  assert.equal(menus.length, 2, 'у задачи с сессией меню нет');
+});
+
+test('tasks-mover: команда do-task без projectCwd — уведомление', async () => {
+  const { commands, menus, notices } = await loadOnload({});
+  commands['do-task'].editorCheckCallback(false, fakeEditor(TASKS, 5), TASKS_FILE);
+  assert.deepEqual(notices, ['Сделать задачу: в настройках tasks-mover не задан Project directory for new sessions']);
+  assert.equal(menus.length, 0);
+});
+
+test('tasks-mover: настройка Alternative model — пустое значение остаётся пустым', async () => {
+  const { instance, tabs } = await loadOnload({});
+  const containerEl = { fields: {}, empty() {} };
+  tabs[0].containerEl = containerEl;
+  tabs[0].display();
+  const field = containerEl.fields['Alternative model'];
+  assert.equal(field.value, 'sonnet');
+  assert.equal(field.desc,
+    'Ctrl+click (Cmd on macOS) or Ctrl+Enter on a «Сделать задачу» mode starts the session with this model. Empty: Ctrl does nothing special.');
+  await field.change(' haiku ');
+  assert.equal(instance.settings.altModel, 'haiku');
+  await field.change('  ');
+  assert.equal(instance.settings.altModel, '');
 });

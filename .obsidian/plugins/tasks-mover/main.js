@@ -3,7 +3,7 @@
 const {
   Plugin, Notice, Menu, MarkdownView, moment,
   SuggestModal, Keymap, prepareFuzzySearch, renderResults,
-  PluginSettingTab, Setting, requestUrl, editorLivePreviewField,
+  PluginSettingTab, Setting, requestUrl, editorLivePreviewField, Platform,
 } = require('obsidian');
 
 // CodeMirror's fold effect — Obsidian provides @codemirror/* to plugins as
@@ -22,6 +22,8 @@ const DEFAULT_SETTINGS = {
   reportsFolder: 'Log/Reports',
   // vault directory on the machine where sessions run; '' = no new sessions
   projectCwd: '',
+  // model for a Ctrl/Cmd «Сделать задачу» start; '' = Ctrl does nothing special
+  altModel: 'sonnet',
 };
 
 const FILES = ['tasks.md', 'projects.md', 'tasks-future.md', 'tasks-snoozed.md', 'tasks-recurring.md', 'ideas.md'];
@@ -738,6 +740,40 @@ function taskDoTarget({ fileName, lines, idx, alive, projectCwd }) {
   return { kind: 'new', modes };
 }
 
+// The model a click or Enter on a mode asks for: altModel with Ctrl or Cmd
+// held, '' otherwise (the request then carries no model).
+function altModelFor(evt, altModel) {
+  return evt && (evt.ctrlKey || evt.metaKey) ? String(altModel || '').trim() : '';
+}
+
+// The mode items of «Сделать задачу», shared by the right-click submenu and
+// the hotkey menu.
+function addTaskDoItems(plugin, menu, modes) {
+  for (const mode of modes) {
+    menu.addItem(item => item
+      .setTitle(mode.title)
+      .onClick(evt => startTaskSession(plugin, mode, altModelFor(evt, plugin.settings.altModel))));
+  }
+  // Obsidian binds Enter in a menu without modifiers only; not in the public
+  // API, so without it Ctrl+Enter just does nothing
+  if (menu.scope && typeof menu.onEnter === 'function') {
+    menu.scope.register(['Mod'], 'Enter', evt => menu.onEnter(evt));
+  }
+  const model = String(plugin.settings.altModel || '').trim();
+  if (!model) return;
+  const key = Platform && Platform.isMacOS ? 'Cmd' : 'Ctrl';
+  menu.addItem(item => item.setTitle(`${key} - ${model}`).setDisabled(true));
+}
+
+// Show a menu at the caret; fall back to the viewport centre.
+function showMenuAtCaret(menu, editor) {
+  const cm = editor.cm;
+  const pos = editor.posToOffset(editor.getCursor());
+  const c = cm && cm.coordsAtPos ? cm.coordsAtPos(pos) : null;
+  if (c) menu.showAtPosition({ x: c.left, y: c.bottom });
+  else menu.showAtPosition({ x: window.innerWidth / 2, y: window.innerHeight / 2 });
+}
+
 // ---- copy a report item into «## Главное» -----------------------------------
 
 const MAIN_HDR = '## Главное';
@@ -882,17 +918,18 @@ function w11mRootUrl(url) {
 // New Claude Code session in projectCwd that starts with mode.prompt (w11m
 // `terminal-prompt`: `claude -- "<prompt>"`). w11m names it from nameText and
 // with background opens its window hidden; an older one ignores these fields.
-async function startTaskSession(plugin, { prompt, nameText, nameHead, background }) {
+// model '' = not sent, the session takes the default model.
+async function startTaskSession(plugin, { prompt, nameText, nameHead, background }, model = '') {
   const cwd = (plugin.settings.projectCwd || '').trim();
   try {
     const res = await requestUrl({
       url: sessionOpenUrl(plugin),
       method: 'POST',
       contentType: 'application/json',
-      body: JSON.stringify({ action: 'terminal-prompt', cwd, prompt, nameText, nameHead, background }),
+      body: JSON.stringify({ action: 'terminal-prompt', cwd, prompt, nameText, nameHead, background, model: model || undefined }),
       throw: false,
     });
-    if (res.status === 200) { new Notice('Сделать: новая сессия'); return; }
+    if (res.status === 200) { new Notice(`Сделать: новая сессия${model ? ` (${model})` : ''}`); return; }
     let msg = '';
     try { msg = (res.json && res.json.error) || ''; } catch (e) { /* not json */ }
     if (!msg) { try { msg = (res.text || '').slice(0, 200); } catch (e) { /* noop */ } }
@@ -1037,6 +1074,16 @@ class TasksMoverSettingTab extends PluginSettingTab {
           this.plugin.settings.projectCwd = v.trim();
           await this.plugin.saveData(this.plugin.settings);
         }));
+    new Setting(containerEl)
+      .setName('Alternative model')
+      .setDesc('Ctrl+click (Cmd on macOS) or Ctrl+Enter on a «Сделать задачу» mode starts the session with this model. Empty: Ctrl does nothing special.')
+      .addText(t => t
+        .setPlaceholder(DEFAULT_SETTINGS.altModel)
+        .setValue(this.plugin.settings.altModel)
+        .onChange(async v => {
+          this.plugin.settings.altModel = v.trim();
+          await this.plugin.saveData(this.plugin.settings);
+        }));
   }
 }
 
@@ -1071,14 +1118,41 @@ module.exports = class TasksMoverPlugin extends Plugin {
           item.onClick(() => openSession(this, target.name));
           return;
         }
-        const sub = item.setSubmenu();
-        for (const mode of target.modes) {
-          sub.addItem(i => i
-            .setTitle(mode.title)
-            .onClick(() => startTaskSession(this, mode)));
-        }
+        addTaskDoItems(this, item.setSubmenu(), target.modes);
       });
     }));
+
+    this.addCommand({
+      id: 'do-task',
+      name: 'Сделать задачу',
+      icon: 'play',
+      // capital C: Obsidian matches key against the key code's letter case
+      // sensitively, a lowercase one misses on a non-Latin layout
+      hotkeys: [{ modifiers: ['Mod', 'Shift'], key: 'C' }],
+      editorCheckCallback: (checking, editor, ctx) => {
+        const fileName = ctx.file && ctx.file.name;
+        const lines = editorLines(editor);
+        const idx = editor.getCursor().line;
+        if (fileName !== 'tasks.md' || !isOpenTopTask(lines[idx])) return false;
+        if (checking) return true;
+
+        // alive: with w11m down the person gets the request error, not silence
+        const { projectCwd } = this.settings;
+        const target = taskDoTarget({ fileName, lines, idx, alive: true, projectCwd });
+        if (!target) {
+          if (!String(projectCwd || '').trim()) {
+            new Notice('Сделать задачу: в настройках tasks-mover не задан Project directory for new sessions');
+          }
+        } else if (target.kind === 'session') {
+          openSession(this, target.name);
+        } else {
+          const menu = new Menu();
+          addTaskDoItems(this, menu, target.modes);
+          showMenuAtCaret(menu, editor);
+        }
+        return true;
+      },
+    });
 
     this.registerEditorExtension(sessionEditorExtension(this));
     this.registerMarkdownPostProcessor(sessionPostProcessor(this));
@@ -1260,13 +1334,7 @@ module.exports = class TasksMoverPlugin extends Plugin {
 
         const menu = new Menu();
         addMoveItems(this, menu, editor, file, block);
-
-        // open at the caret; fall back to viewport centre
-        const cm = editor.cm;
-        const pos = editor.posToOffset(editor.getCursor());
-        const c = cm && cm.coordsAtPos ? cm.coordsAtPos(pos) : null;
-        if (c) menu.showAtPosition({ x: c.left, y: c.bottom });
-        else menu.showAtPosition({ x: window.innerWidth / 2, y: window.innerHeight / 2 });
+        showMenuAtCaret(menu, editor);
         return true;
       },
     });
@@ -1328,6 +1396,8 @@ module.exports.findTaskSession = findTaskSession;
 module.exports.taskDoPrompt = taskDoPrompt;
 module.exports.taskDoTarget = taskDoTarget;
 module.exports.startTaskSession = startTaskSession;
+module.exports.altModelFor = altModelFor;
+module.exports.addTaskDoItems = addTaskDoItems;
 module.exports.w11mRootUrl = w11mRootUrl;
 module.exports.getMoveBlock = getMoveBlock;
 module.exports.shiftFoldsForInsertedLine = shiftFoldsForInsertedLine;
