@@ -1126,7 +1126,9 @@ module.exports = class TasksMoverPlugin extends Plugin {
       id: 'do-task',
       name: 'Сделать задачу',
       icon: 'play',
-      hotkeys: [{ modifiers: ['Mod', 'Shift'], key: 'c' }],
+      // capital C: Obsidian matches key against the key code's letter case
+      // sensitively, a lowercase one misses on a non-Latin layout
+      hotkeys: [{ modifiers: ['Mod', 'Shift'], key: 'C' }],
       editorCheckCallback: (checking, editor, ctx) => {
         const fileName = ctx.file && ctx.file.name;
         const lines = editorLines(editor);

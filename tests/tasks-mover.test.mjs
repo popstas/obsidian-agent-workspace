@@ -671,7 +671,7 @@ test('tasks-mover: команда do-task — где доступна, меню 
   const { commands, menus, sent } = await loadOnload({ projectCwd: '/vault' });
   const cmd = commands['do-task'];
   assert.deepEqual([cmd.name, cmd.icon], ['Сделать задачу', 'play']);
-  assert.deepEqual(plain(cmd.hotkeys), [{ modifiers: ['Mod', 'Shift'], key: 'c' }]);
+  assert.deepEqual(plain(cmd.hotkeys), [{ modifiers: ['Mod', 'Shift'], key: 'C' }]);
 
   const run = (checking, idx, ctx = TASKS_FILE, cm) => cmd.editorCheckCallback(checking, fakeEditor(TASKS, idx, cm), ctx);
   for (const idx of [0, 2, 6, 7]) assert.equal(run(true, idx), false, String(idx));
