@@ -531,39 +531,71 @@ each('запись не трогает frontmatter', (r) => {
   refuse(r, v, ['close', 'внутри frontmatter'], 1);
 });
 
-each('параллельные add не теряют задачи', async (r) => {
+// Писатели одновременно: каждый добавляет свою задачу, потеряться не должна ни одна.
+async function addAtOnce(writers) {
   const v = vault(lines('# Week:'));
   const names = ['раз', 'два', 'три', 'четыре'];
-  await Promise.all(names.map((name) => new Promise((resolve, reject) => {
+  await Promise.all(names.map((name, i) => new Promise((resolve, reject) => {
+    const r = writers[i % writers.length];
     execFile(r.cmd, r.argv(v, ['add', name]), r.options(v), (err, stdout, stderr) =>
-      (err ? reject(new Error(`${name}: ${stderr}`)) : resolve()));
+      (err ? reject(new Error(`${r.label} ${name}: ${stderr}`)) : resolve()));
   })));
   for (const name of names) assert.match(read(v), new RegExp(`^- \\[ \\] ${name} `, 'm'));
   assert.deepEqual(leftovers(v), []);
-});
+}
+
+each('параллельные add не теряют задачи', (r) => addAtOnce([r]));
+
+for (const ps of runners.slice(1)) {
+  test(`bash и ${ps.label}: параллельные add не теряют задачи`, { skip: ps.skip }, () => addAtOnce([runners[0], ps]));
+}
+
+// Замок бывает двух видов: файл (tasks.sh и tasks.ps1) и каталог (старые tasks.sh
+// на том же общем tasks.md).
+const LOCKS = { файл: (p) => writeFileSync(p, ''), каталог: (p) => mkdirSync(p) };
+const minutesAgo = (p) => {
+  const old = new Date(Date.now() - 10 * 60 * 1000);
+  utimesSync(p, old, old);
+};
 
 each('замок: чужой ждёт и отказывает, старше минуты - снимается', (r) => {
-  const v = vault(BASE);
-  const lock = join(v, '.tasks.md.lock');
-  mkdirSync(lock);
-  assert.match(fail(r, v, ['add', 'x'], 1), /занят/);
-  assert.ok(existsSync(lock), 'чужой замок сняли');
-  const old = new Date(Date.now() - 10 * 60 * 1000);
-  utimesSync(lock, old, old);
-  wrote(r, v, ['add', 'x']);
+  for (const [kind, make] of Object.entries(LOCKS)) {
+    const v = vault(BASE);
+    const lock = join(v, '.tasks.md.lock');
+    make(lock);
+    assert.match(fail(r, v, ['add', 'x'], 1), /занят/, kind);
+    assert.ok(existsSync(lock), `${kind}: чужой замок сняли`);
+    minutesAgo(lock);
+    wrote(r, v, ['add', 'x']);
+    assert.deepEqual(leftovers(v), [], kind);
+  }
 });
 
 each('замок: старый снимает только взявший .break - свежий чужой не снесут', (r) => {
+  for (const [kind, make] of Object.entries(LOCKS)) {
+    const v = vault(BASE);
+    const lock = join(v, '.tasks.md.lock');
+    make(lock);
+    minutesAgo(lock);
+    make(`${lock}.break`); // другой писатель снимает прямо сейчас
+    assert.match(fail(r, v, ['add', 'x'], 1), /занят/, kind);
+    assert.ok(existsSync(lock), `${kind}: сняли замок без .break`);
+    minutesAgo(`${lock}.break`); // тот писатель упал
+    wrote(r, v, ['add', 'x']);
+    assert.deepEqual(leftovers(v), [], kind);
+  }
+});
+
+// mkdir из uutils при гонке отдаёт успех двоим, поэтому замок на него не опирается.
+test('bash: замок не зависит от mkdir', (t) => {
+  if (process.platform === 'win32') return t.skip('подмена mkdir через PATH - только на Unix');
+  const bin = tempDir();
+  writeFileSync(join(bin, 'mkdir'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
   const v = vault(BASE);
-  const lock = join(v, '.tasks.md.lock');
-  mkdirSync(lock);
-  const old = new Date(Date.now() - 10 * 60 * 1000);
-  utimesSync(lock, old, old);
-  mkdirSync(`${lock}.break`); // другой писатель снимает прямо сейчас
-  assert.match(fail(r, v, ['add', 'x'], 1), /занят/);
-  assert.ok(existsSync(lock), 'сняли замок без .break');
-  utimesSync(`${lock}.break`, old, old); // тот писатель упал
-  wrote(r, v, ['add', 'x']);
+  writeFileSync(join(v, '.tasks.md.lock'), '');
+  const res = runners[0].run(v, ['add', 'x'], { env: { PATH: `${bin}:${process.env.PATH}` } });
+  assert.equal(res.status, 1, res.stderr);
+  assert.match(res.stderr, /занят/);
 });
 
 each('временный файл с угадываемым именем не подсунуть', (r, t) => {
