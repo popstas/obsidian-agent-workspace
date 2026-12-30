@@ -362,8 +362,8 @@ function New-Lock([string]$path) {
     [IO.FileShare]::None, 1, [IO.FileOptions]::DeleteOnClose)
 }
 
-# Замок - файл того же имени, что каталог в tasks.sh: оба создаются атомарно и
-# исключают друг друга. DeleteOnClose убирает его и при аварийном выходе.
+# Замок - файл того же имени, что в tasks.sh (старый tasks.sh делал каталог): всё
+# создаётся атомарно и исключает друг друга. DeleteOnClose убирает и при аварии.
 function Get-Lock([string]$lock) {
   $watch = [Diagnostics.Stopwatch]::StartNew()
   while ($true) {

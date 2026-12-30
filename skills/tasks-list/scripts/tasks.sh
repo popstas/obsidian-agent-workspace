@@ -29,6 +29,10 @@ up() {
 
 # Замок брошен: не менялся дольше минуты.
 old() { [ -n "$(find "$1" -maxdepth 0 -mmin +1 2>/dev/null)" ]; }
+# Замок - файл, созданный самим bash через noclobber (O_EXCL): mkdir из uutils при
+# гонке отдаёт успех двоим (launchpad 2171333). Каталог - замок старого tasks.sh.
+take() { [ ! -d "$1" ] && (set -C; : > "$1") 2>/dev/null; }
+drop() { rmdir "$1" 2>/dev/null || rm -f "$1"; }
 
 check_text() {
   case $1 in *$'\n'*|*$'\r'*) die 2 "в тексте перевод строки" ;; esac
@@ -512,22 +516,22 @@ done
 # Замок - рядом с целью: общий tasks.md двух вольтов пишут по очереди.
 lock=${real%/*}/.tasks.md.lock
 start=$SECONDS
-until mkdir "$lock" 2>/dev/null; do
+until take "$lock"; do
   # Старый замок снимает только взявший второй, .break, и возраст проверяет уже
   # под ним: иначе двое снимут и свежий замок соседа.
   if old "$lock"; then
-    if mkdir "$lock.break" 2>/dev/null; then
-      if old "$lock"; then rmdir "$lock" 2>/dev/null || rm -f "$lock"; fi
-      rmdir "$lock.break"
+    if take "$lock.break"; then
+      if old "$lock"; then drop "$lock"; fi
+      drop "$lock.break"
     elif old "$lock.break"; then
-      rmdir "$lock.break"
+      drop "$lock.break"
     fi
   fi
   [ $((SECONDS - start)) -le 5 ] || die 1 "tasks.md занят: $lock"
   sleep 0.1
 done
 tmp=''
-trap '[ -z "$tmp" ] || rm -f "$tmp"; rmdir "$lock"' EXIT
+trap '[ -z "$tmp" ] || rm -f "$tmp"; rm -f "$lock"' EXIT
 trap 'exit 1' HUP INT TERM
 # Имя случайное: по заранее известному подсунули бы симлинк на чужой файл.
 tmp=$(mktemp "${real%/*}/.tasks.md.tmp.XXXXXX") || die 1 "не создать временный файл рядом с $real"
