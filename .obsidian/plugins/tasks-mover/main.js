@@ -200,31 +200,36 @@ function headerFallback(lines, hdr) {
   return i;
 }
 
+// `## <group>` inside the section headed at `hdr`; -1 if it is not there
+function groupIdx(lines, hdr, group) {
+  for (let i = hdr + 1; i < lines.length && !/^# /.test(lines[i]); i++) {
+    if (lines[i].startsWith('## ') && lines[i].slice(3).trim() === group) return i;
+  }
+  return -1;
+}
+
 // Returns a line index at which to splice the block into `lines`.
-function findInsert(lines, targetName, positionKey) {
+// In tasks.md a section position covers only the tasks above its first `## `;
+// with `group` it covers that group. The group name is never part of the key.
+function findInsert(lines, targetName, positionKey, group) {
   if (targetName === 'tasks.md') {
     const weekHdr = lines.findIndex(l => l === '# Week:');
     const weekPlusHdr = lines.findIndex(l => l === '# Week+');
     const isPlus = positionKey.startsWith('Week+');
-    const isBegin = positionKey.endsWith('begin');
+    let isBegin = positionKey.endsWith('begin');
 
-    let hdr, scopeFrom, scopeTo;
-    if (isPlus) {
-      hdr = weekPlusHdr;
-      scopeFrom = weekPlusHdr;
-      // footer/EOF = first trailing blockquote or header after the tasks
-      let footer = lines.length;
-      for (let i = weekPlusHdr + 1; i < lines.length; i++) {
-        if (/^\s*>/.test(lines[i]) || /^#/.test(lines[i])) { footer = i; break; }
-      }
-      scopeTo = footer;
-    } else {
-      hdr = positionKey === 'Waiting' ? lines.indexOf('# Waiting') : weekHdr;
-      scopeFrom = hdr;
-      // the section ends at the next top-level header
-      const next = lines.findIndex((l, i) => i > hdr && /^# /.test(l));
-      scopeTo = next === -1 ? lines.length : next;
+    let hdr = isPlus ? weekPlusHdr : positionKey.startsWith('Waiting') ? lines.indexOf('# Waiting') : weekHdr;
+    if (group !== undefined && hdr !== -1) {
+      const found = groupIdx(lines, hdr, group);
+      // the group is gone (stale metadata cache): end of the ungrouped tasks
+      if (found === -1) isBegin = false;
+      else hdr = found;
     }
+    const scopeFrom = hdr;
+    // the scope ends at the next header; in Week+ also at a trailing blockquote
+    const stop = isPlus ? /^\s*>|^#/ : /^##? /;
+    let scopeTo = lines.findIndex((l, i) => i > hdr && stop.test(l));
+    if (scopeTo === -1) scopeTo = lines.length;
 
     // header missing → fall back to whole-file behaviour
     if (hdr === -1) {
@@ -299,10 +304,25 @@ function setItemTitle(app, item, iconName, label) {
   item.setTitle(frag);
 }
 
+// Level-2 headings of each level-1 section: { 'Week:': ['…'], … }
+function sectionGroups(headings) {
+  const groups = {};
+  let section = null;
+  for (const h of headings) {
+    if (h.level === 1) section = h.heading;
+    else if (h.level === 2 && section) (groups[section] = groups[section] || []).push(h.heading);
+  }
+  return groups;
+}
+
 // Move positions inside tasks.md; Waiting only if the file has that header.
-function tasksPositions(headings) {
-  const waiting = headings.includes('Waiting') ? ['Waiting'] : [];
-  return ['Week begin', 'Week end', ...waiting, 'Week+ begin', 'Week+ end'];
+// A section position is its key, a group is { section, group } and follows the
+// `end` of its section.
+function tasksPositions(headings, groups = {}) {
+  const of = (section, heading) => (groups[heading] || []).map(group => ({ section, group }));
+  const waiting = headings.includes('Waiting') ? ['Waiting', ...of('Waiting', 'Waiting')] : [];
+  return ['Week begin', 'Week end', ...of('Week', 'Week:'), ...waiting,
+    'Week+ begin', 'Week+ end', ...of('Week+', 'Week+')];
 }
 
 // Populate a Menu with the flat "<file>: <position>" move leaves.
@@ -317,20 +337,28 @@ function addMoveItems(plugin, menu, editor, file, block) {
       const tf = plugin.app.vault.getAbstractFileByPath(target);
       const cache = tf && plugin.app.metadataCache.getFileCache(tf);
       const headings = (cache && cache.headings) || [];
-      positions = tasksPositions(headings.filter(h => h.level === 1).map(h => h.heading));
+      positions = tasksPositions(headings.filter(h => h.level === 1).map(h => h.heading), sectionGroups(headings));
     }
     if (!first) menu.addSeparator();
     first = false;
     let prevKey = null;
-    for (const key of positions) {
+    for (const position of positions) {
+      const { section, group } = typeof position === 'string' ? {} : position;
+      const key = group === undefined ? position : section;
       // divide the Week group from the Week+ group inside tasks.md
       if (prevKey && !prevKey.startsWith('Week+') && key.startsWith('Week+')) {
         menu.addSeparator();
       }
       prevKey = key;
       menu.addItem(li => {
-        setItemTitle(plugin.app, li, icon, `${label}: ${key}`);
-        li.onClick(() => moveBlock(plugin, editor, file, block, target, key));
+        setItemTitle(plugin.app, li, icon, `${label}: ${group === undefined ? key : `${section} › ${group}`}`);
+        li.onClick(evt => {
+          if (group === undefined) return moveBlock(plugin, editor, file, block, target, key);
+          // a click appends to the group, Ctrl or Cmd puts the task first
+          const begin = evt && (evt.ctrlKey || evt.metaKey);
+          const positionKey = begin ? `${section} begin` : section === 'Waiting' ? section : `${section} end`;
+          return moveBlock(plugin, editor, file, block, target, positionKey, group);
+        });
       });
     }
   }
@@ -413,7 +441,7 @@ function restoreFoldsInOpenViews(app, file, folds, at, blockLines) {
 
 // ---- the move --------------------------------------------------------------
 
-async function moveBlock(plugin, editor, srcFile, block, targetPath, positionKey) {
+async function moveBlock(plugin, editor, srcFile, block, targetPath, positionKey, group) {
   let folds = foldsInBlock(editorFolds(editor), block.startLine, block.endLine);
   if (block.backlinkInserted) folds = shiftFoldsForInsertedLine(folds, 1);
 
@@ -436,7 +464,7 @@ async function moveBlock(plugin, editor, srcFile, block, targetPath, positionKey
 
   if (targetPath === srcFile.name) {
     const lines = editor.getValue().split('\n');
-    const idx = findInsert(lines, targetPath, positionKey);
+    const idx = findInsert(lines, targetPath, positionKey, group);
     const lastLine = editor.lastLine();
     if (idx > lastLine) {
       const end = { line: lastLine, ch: editor.getLine(lastLine).length };
@@ -454,7 +482,7 @@ async function moveBlock(plugin, editor, srcFile, block, targetPath, positionKey
     let idx;
     await plugin.app.vault.process(tf, data => {
       const lines = data.split('\n');
-      idx = findInsert(lines, targetPath, positionKey);
+      idx = findInsert(lines, targetPath, positionKey, group);
       // for a closed file: Obsidian applies the stored folds when it opens it
       if (foldManager) {
         foldManager.save(tf, foldInfoAfterInsert(foldManager.load(tf), lines.length, idx, blockLines.length, folds));
@@ -465,7 +493,8 @@ async function moveBlock(plugin, editor, srcFile, block, targetPath, positionKey
     restoreFoldsInOpenViews(plugin.app, tf, folds, idx, blockLines);
   }
 
-  new Notice(`${block.copy ? 'Copied' : 'Moved'} to ${targetPath} (${positionKey})`);
+  const where = group === undefined ? positionKey : `${positionKey.replace(/ (begin|end)$/, '')} › ${group}`;
+  new Notice(`${block.copy ? 'Copied' : 'Moved'} to ${targetPath} (${where})`);
 }
 
 // ---- fold completed tasks --------------------------------------------------
@@ -1404,3 +1433,4 @@ module.exports.shiftFoldsForInsertedLine = shiftFoldsForInsertedLine;
 module.exports.projectTitle = projectTitle;
 module.exports.findInsert = findInsert;
 module.exports.tasksPositions = tasksPositions;
+module.exports.addMoveItems = addMoveItems;

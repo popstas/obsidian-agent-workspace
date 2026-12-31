@@ -679,3 +679,130 @@ test('bash: tasks.md изменили во время записи - повто�
   assert.equal(read(v), lines('# Week:', '- [ ] цела'));
   assert.deepEqual(leftovers(v), []);
 });
+
+// ---- Группы: «## <название>» внутри раздела ----
+
+const GROUPED = [
+  '# Week:',                      // 1
+  '- [x] z ✅ 2026-12-01',        // 2
+  '- [ ] a',                      // 3
+  '## Сад',                       // 4
+  '- [ ] b',                      // 5
+  '- [ ] c',                      // 6
+  '## Дом',                       // 7
+  '# Week+',                      // 8
+  '- [ ] p',                      // 9
+  '## Сад',                       // 10
+  '- [ ] q',                      // 11
+];
+const N = '- [ ] n ➕ 2026-12-27';
+
+// GROUPED с заменой, как edited().
+function regrouped(...changes) {
+  const out = [...GROUPED];
+  for (const [at, drop, ...add] of changes.sort((x, y) => y[0] - x[0])) out.splice(at - 1, drop, ...add);
+  return lines(...out);
+}
+
+// Команда на свежем GROUPED: новый файл - GROUPED с указанными заменами.
+function onGrouped(r, args, ...changes) {
+  const v = vault(lines(...GROUPED));
+  const out = wrote(r, v, args);
+  assert.equal(read(v), regrouped(...changes), args.join(' '));
+  return out;
+}
+
+each('группы: add без группы - выше первого ##', (r) => {
+  onGrouped(r, ['add', 'n'], [3, 0, N]);
+  onGrouped(r, ['add', 'n', '--end'], [4, 0, N]);
+
+  // открытых без группы нет - после закрытых; нет никаких - под заголовок
+  let v = vault(lines('# Week:', '- [x] z', '## Сад', '- [ ] b'));
+  wrote(r, v, ['add', 'n']);
+  assert.equal(read(v), lines('# Week:', '- [x] z', N, '## Сад', '- [ ] b'));
+  v = vault(lines('# Week:', '## Сад', '- [ ] b'));
+  wrote(r, v, ['add', 'n']);
+  assert.equal(read(v), lines('# Week:', N, '## Сад', '- [ ] b'));
+});
+
+each('группы: add --to <раздел>/<группа>', (r) => {
+  onGrouped(r, ['add', 'n', '--to', 'week/Сад'], [5, 0, N]);
+  onGrouped(r, ['add', 'n', '--to', 'week/Сад', '--end'], [7, 0, N]);
+  onGrouped(r, ['add', 'n', '--to', 'week/Дом'], [8, 0, N]);
+  onGrouped(r, ['add', 'n', '--to', 'week+/Сад'], [12, 0, N]);
+  onGrouped(r, ['add', 'n', '--to', 'week+'], [10, 0, N]);
+});
+
+each('группы: нет группы или раздела - код 1 со списком', (r) => {
+  const v = vault(lines(...GROUPED));
+  const err = refuse(r, v, ['add', 'n', '--to', 'week/Нет'], 1);
+  assert.match(err, /## Сад\n## Дом\n/);
+  assert.match(refuse(r, v, ['add', 'n', '--to', 'Нет/Сад'], 1), /# Week\+/);
+  assert.match(refuse(r, v, ['move', 'a', 'week+/Дом'], 1), /## Сад/);
+  refuse(r, vault(BASE), ['add', 'n', '--to', 'week/Сад'], 1);
+});
+
+each('группы: move - в группу и из неё, уже там - без записи', (r) => {
+  onGrouped(r, ['move', 'c', 'week'], [6, 1], [3, 0, '- [ ] c']);
+  onGrouped(r, ['move', 'b', 'week/Дом'], [5, 1], [8, 0, '- [ ] b']);
+  onGrouped(r, ['move', 'a', 'week+/Сад'], [3, 1], [12, 0, '- [ ] a']);
+  onGrouped(r, ['move', 'q', 'week+'], [11, 1], [10, 0, '- [ ] q']);
+
+  const v = vault(lines(...GROUPED));
+  assert.equal(same(r, v, ['move', 'b', 'week/Сад']), '5: - [ ] b\n');
+  same(r, v, ['move', 'a', 'week']);
+  same(r, v, ['move', 'q', 'week+/Сад']);
+});
+
+each('группы: close - к закрытым без группы', (r) => {
+  assert.equal(onGrouped(r, ['close', 'b'], [5, 1], [3, 0, '- [x] b ✅ 2026-12-27']),
+    '3: - [x] b ✅ 2026-12-27\n');
+  onGrouped(r, ['close', 'q'], [11, 1], [3, 0, '- [x] q ✅ 2026-12-27']);
+
+  // отмеченная руками прямо в группе тоже уезжает
+  const v = vault(lines('# Week:', '- [ ] a', '## Сад', '- [x] b ✅ 2026-12-01'));
+  wrote(r, v, ['close', 'b']);
+  assert.equal(read(v), lines('# Week:', '- [x] b ✅ 2026-12-01', '- [ ] a', '## Сад'));
+
+  // открытых без группы нет - после закрытых, а не перед первой открытой в группе
+  const w = vault(lines('# Week:', '- [x] z', '## Сад', '- [ ] b', '- [ ] c'));
+  wrote(r, w, ['close', 'c']);
+  assert.equal(read(w), lines('# Week:', '- [x] z', '- [x] c ✅ 2026-12-27', '## Сад', '- [ ] b'));
+});
+
+each('группы: list показывает ##', (r) => {
+  assert.equal(ok(r, vault(lines(...GROUPED)), ['list']), lines(
+    '1: # Week:',
+    '3: - [ ] a',
+    '4: ## Сад',
+    '5: - [ ] b',
+    '6: - [ ] c',
+    '7: ## Дом',
+    '8: # Week+',
+    '9: - [ ] p',
+    '10: ## Сад',
+    '11: - [ ] q',
+  ));
+});
+
+each('группы: ## в подпункте, тексте задачи и frontmatter - не группа', (r) => {
+  const src = lines('---', '## Мнимая', '---', '# Week:', '- [ ] a ## Мнимая', '\t## Мнимая', '- [ ] b');
+  const v = vault(src);
+  refuse(r, v, ['add', 'n', '--to', 'week/Мнимая'], 1);
+  assert.equal(ok(r, v, ['list']), lines('4: # Week:', '5: - [ ] a ## Мнимая', '7: - [ ] b'));
+  wrote(r, v, ['add', 'n', '--end']);
+  assert.equal(read(v), `${src}${N}\n`);
+});
+
+each('группы: пробел и регистр в названии, «/» в разделе, CRLF', (r) => {
+  let v = vault('# Week:\r\n## Мой сад:\r\n- [ ] b\r\n');
+  wrote(r, v, ['add', 'n', '--to', 'Week/мой САД']);
+  assert.equal(read(v), `# Week:\r\n## Мой сад:\r\n${N}\r\n- [ ] b\r\n`);
+
+  // раздел с «/» в названии ищется целиком; группа - всё после первого «/»
+  v = vault(lines('# A/B', '# Week:', '## C/D'));
+  wrote(r, v, ['add', 'n', '--to', 'A/B']);
+  assert.equal(read(v), lines('# A/B', N, '# Week:', '## C/D'));
+  wrote(r, v, ['add', 'm', '--to', 'week/C/D']);
+  assert.equal(read(v), lines('# A/B', N, '# Week:', '## C/D', '- [ ] m ➕ 2026-12-27'));
+});

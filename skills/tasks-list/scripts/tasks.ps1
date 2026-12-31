@@ -146,13 +146,32 @@ function Get-SectionName([string]$s) {
   return $s.TrimEnd([char[]]" `t").ToLowerInvariant()
 }
 
-function Get-Section([string]$name) {
-  $list = ''
+# Индекс строки раздела с таким названием или -1.
+function Find-Section([string]$name) {
   for ($i = $script:fm; $i -lt $L.Count; $i++) {
-    if (-not (Test-Start $L[$i] '# ')) { continue }
-    if (Test-Same (Get-SectionName $L[$i].Substring(2)) (Get-SectionName $name)) { return $i }
-    $list += "`n" + $L[$i]
+    if ((Test-Start $L[$i] '# ') -and (Test-Same (Get-SectionName $L[$i].Substring(2)) (Get-SectionName $name))) { return $i }
   }
+  return -1
+}
+
+# Заголовок раздела "name" или группы "раздел/группа" (строка "## группа" внутри
+# раздела). Раздел с именем целиком главнее: в "# A/B" черта - часть названия.
+function Get-Section([string]$name) {
+  $i = Find-Section $name
+  if ($i -ge 0) { return $i }
+  $list = ''
+  $p = $name.IndexOf([char]'/')
+  $h = if ($p -ge 0) { Find-Section $name.Substring(0, $p) } else { -1 }
+  if ($h -ge 0) {
+    $group = $name.Substring($p + 1)
+    for ($i = $h + 1; $i -lt $L.Count -and -not (Test-Start $L[$i] '# '); $i++) {
+      if (-not (Test-Start $L[$i] '## ')) { continue }
+      if (Test-Same (Get-SectionName $L[$i].Substring(3)) (Get-SectionName $group)) { return $i }
+      $list += "`n" + $L[$i]
+    }
+    Fail 1 "нет группы `"$group`" в разделе `"$($L[$h].Substring(2))`", есть:$list"
+  }
+  for ($i = $script:fm; $i -lt $L.Count; $i++) { if (Test-Start $L[$i] '# ') { $list += "`n" + $L[$i] } }
   Fail 1 "нет раздела `"$name`", есть:$list"
 }
 
@@ -161,12 +180,21 @@ function Get-SectionOf([int]$i) {
   return -1
 }
 
-# Куда вставлять в раздел с заголовком $h: в week - перед первой открытой,
-# иначе (и без открытых) - после последней задачи, без задач - под заголовок.
+function Test-Head([int]$i) { return $i -ge $script:fm -and ((Test-Start $L[$i] '# ') -or (Test-Start $L[$i] '## ')) }
+
+# Ближайший заголовок над задачей: раздел или группа.
+function Get-AreaOf([int]$i) {
+  for ($j = $i; $j -ge $script:fm; $j--) { if (Test-Head $j) { return $j } }
+  return -1
+}
+
+# Куда вставлять под заголовок $h - раздела (его задачи без группы) или группы:
+# в week - перед первой открытой, иначе (и без открытых) - после последней
+# задачи, без задач - под заголовок.
 function Get-InsertAt([int]$h, [bool]$atEnd) {
-  $week = Test-Same (Get-SectionName $L[$h].Substring(2)) 'week'
+  $week = Test-Same (Get-SectionName $L[(Get-SectionOf $h)].Substring(2)) 'week'
   $last = -1
-  for ($i = $h + 1; $i -lt $L.Count -and -not (Test-Start $L[$i] '# '); $i++) {
+  for ($i = $h + 1; $i -lt $L.Count -and -not (Test-Head $i); $i++) {
     if (-not (Test-Task $i)) { continue }
     if ($week -and -not $atEnd -and -not (Test-Closed $i)) { return $i }
     $last = $i
@@ -325,8 +353,11 @@ function Close-Task([string]$task, [string]$date) {
   $L[$i] = $line
   $h = Get-Section 'week'
   # Закрытую раньше, которая уже в блоке закрытых week, не переставляем.
+  # Из группы она уезжает: между ней и заголовком week есть "## ".
   $stay = $was -and (Get-SectionOf $i) -eq $h
-  for ($j = $h + 1; $stay -and $j -lt $i; $j++) { if ((Test-Task $j) -and -not (Test-Closed $j)) { $stay = $false } }
+  for ($j = $h + 1; $stay -and $j -lt $i; $j++) {
+    if ((Test-Head $j) -or ((Test-Task $j) -and -not (Test-Closed $j))) { $stay = $false }
+  }
   $at = if ($stay) { $i } else { Move-Block $i $h }
   if ($at -eq $i -and (Test-Same $line $before)) { Keep $i; return }
   Show $at
@@ -335,7 +366,7 @@ function Close-Task([string]$task, [string]$date) {
 function Move-Task([string]$task, [string]$section) {
   $i = Get-Task $task 'open'
   $h = Get-Section $section
-  if ((Get-SectionOf $i) -eq $h) { Keep $i; return }
+  if ((Get-AreaOf $i) -eq $h) { Keep $i; return }
   Show (Move-Block $i $h)
 }
 
@@ -461,7 +492,7 @@ function Invoke-Tasks([string[]]$argv) {
     switch -CaseSensitive ($cmd) {
       'list' {
         for ($i = $script:fm; $i -lt $L.Count; $i++) {
-          if ((Test-Start $L[$i] '# ') -or ((Test-Task $i) -and -not (Test-Closed $i))) { Show $i }
+          if ((Test-Head $i) -or ((Test-Task $i) -and -not (Test-Closed $i))) { Show $i }
         }
       }
       'show' {
