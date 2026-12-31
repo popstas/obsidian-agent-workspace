@@ -232,23 +232,47 @@ function secname(s) {
   sub(/[ \t]+$/, "", s)
   return lower(s)
 }
-function section(name,   i, list) {
-  for (i = fm + 1; i <= n; i++) {
-    if (substr(L[i], 1, 2) != "# ") continue
-    if ((secname(substr(L[i], 3)) "") == (secname(name) "")) return i
-    list = list "\n" L[i]
+# Строка раздела с таким названием или 0.
+function find_section(name,   i) {
+  for (i = fm + 1; i <= n; i++)
+    if (substr(L[i], 1, 2) == "# " && (secname(substr(L[i], 3)) "") == (secname(name) "")) return i
+  return 0
+}
+# Заголовок раздела "name" или группы "раздел/группа" (строка "## группа" внутри
+# раздела). Раздел с именем целиком главнее: в "# A/B" черта - часть названия.
+function section(name,   i, p, h, group, list) {
+  i = find_section(name)
+  if (i) return i
+  p = index(name, "/")
+  if (p) h = find_section(substr(name, 1, p - 1))
+  if (h) {
+    group = substr(name, p + 1)
+    for (i = h + 1; i <= n && substr(L[i], 1, 2) != "# "; i++) {
+      if (substr(L[i], 1, 3) != "## ") continue
+      if ((secname(substr(L[i], 4)) "") == (secname(group) "")) return i
+      list = list "\n" L[i]
+    }
+    die(1, "нет группы \"" group "\" в разделе \"" substr(L[h], 3) "\", есть:" list)
   }
+  for (i = fm + 1; i <= n; i++) if (substr(L[i], 1, 2) == "# ") list = list "\n" L[i]
   die(1, "нет раздела \"" name "\", есть:" list)
 }
 function section_of(i,   j) {
   for (j = i; j > fm; j--) if (substr(L[j], 1, 2) == "# ") return j
   return 0
 }
-# Куда вставлять в раздел с заголовком h: в week - перед первой открытой,
-# иначе (и без открытых) - после последней задачи, без задач - под заголовок.
+function is_head(i) { return i > fm && (substr(L[i], 1, 2) == "# " || substr(L[i], 1, 3) == "## ") }
+# Ближайший заголовок над задачей: раздел или группа.
+function area_of(i,   j) {
+  for (j = i; j > fm; j--) if (is_head(j)) return j
+  return 0
+}
+# Куда вставлять под заголовок h - раздела (его задачи без группы) или группы:
+# в week - перед первой открытой, иначе (и без открытых) - после последней
+# задачи, без задач - под заголовок.
 function insert_at(h, atend,   i, last, week) {
-  week = secname(substr(L[h], 3)) == "week"
-  for (i = h + 1; i <= n && substr(L[i], 1, 2) != "# "; i++) {
+  week = secname(substr(L[section_of(h)], 3)) == "week"
+  for (i = h + 1; i <= n && !is_head(i); i++) {
     if (!is_task(i)) continue
     if (week && !atend && !is_closed(i)) return i
     last = i
@@ -417,8 +441,9 @@ function do_close(   i, j, s, p, line, was, h, stay, at, before) {
   L[i] = line
   h = section("week")
   # Закрытую раньше, которая уже в блоке закрытых week, не переставляем.
+  # Из группы она уезжает: между ней и заголовком week есть "## ".
   stay = was && section_of(i) == h
-  for (j = h + 1; stay && j < i; j++) if (is_task(j) && !is_closed(j)) stay = 0
+  for (j = h + 1; stay && j < i; j++) if (is_head(j) || (is_task(j) && !is_closed(j))) stay = 0
   at = stay ? i : relocate(i, h)
   if (at == i && (line "") == (before "")) unchanged(i)
   show(at)
@@ -426,7 +451,7 @@ function do_close(   i, j, s, p, line, was, h, stay, at, before) {
 function do_move(   i, h) {
   i = need(task, "open")
   h = section(ENVIRON["TL_TO"])
-  if (section_of(i) == h) unchanged(i)
+  if (area_of(i) == h) unchanged(i)
   show(relocate(i, h))
 }
 # Новый файл в TL_OUT; первой строкой stdout - его размер для проверки.
@@ -466,7 +491,7 @@ END {
 
   if (cmd == "list") {
     for (i = fm + 1; i <= n; i++)
-      if (substr(L[i], 1, 2) == "# " || (is_task(i) && !is_closed(i))) show(i)
+      if (is_head(i) || (is_task(i) && !is_closed(i))) show(i)
   } else if (cmd == "show") {
     i = need(task, all ? "any" : "open")
     e = block_end(i)

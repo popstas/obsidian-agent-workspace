@@ -713,3 +713,131 @@ test('tasks-mover: настройка Alternative model — пустое зна�
   await field.change('  ');
   assert.equal(instance.settings.altModel, '');
 });
+
+// ---- группы «## <название>» внутри раздела -----------------------------------
+
+const GROUPED = [
+  '# Week:',           // 0
+  '- [x] z',           // 1
+  '- [ ] a',           // 2
+  '## Сад',            // 3
+  '- [ ] b',           // 4
+  '- [ ] c',           // 5
+  '## Дом',            // 6
+  '# Week+',           // 7
+  '- [ ] p',           // 8
+  '## Сад',            // 9
+  '- [ ] q',           // 10
+  '',
+  '> легенда',
+];
+
+test('tasks-mover: findInsert — позиции раздела берут только задачи без группы', () => {
+  const { findInsert } = plugin;
+  assert.equal(findInsert(GROUPED, 'tasks.md', 'Week begin'), 2);
+  assert.equal(findInsert(GROUPED, 'tasks.md', 'Week end'), 3);
+  assert.equal(findInsert(GROUPED, 'tasks.md', 'Week+ begin'), 8);
+  assert.equal(findInsert(GROUPED, 'tasks.md', 'Week+ end'), 9);
+  // без группы пусто — под заголовок раздела, а не в первую группу
+  assert.equal(findInsert(['# Week:', '## Сад', '- [ ] b'], 'tasks.md', 'Week begin'), 1);
+  assert.equal(findInsert(['# Week:', '## Сад', '- [ ] b'], 'tasks.md', 'Week end'), 1);
+});
+
+test('tasks-mover: findInsert — конец и начало группы, одноимённые группы разделов не путаются', () => {
+  const { findInsert } = plugin;
+  assert.equal(findInsert(GROUPED, 'tasks.md', 'Week end', 'Сад'), 6);
+  assert.equal(findInsert(GROUPED, 'tasks.md', 'Week begin', 'Сад'), 4);
+  assert.equal(findInsert(GROUPED, 'tasks.md', 'Week end', 'Дом'), 7);
+  assert.equal(findInsert(GROUPED, 'tasks.md', 'Week+ end', 'Сад'), 11);
+  assert.equal(findInsert(GROUPED, 'tasks.md', 'Week+ begin', 'Сад'), 10);
+});
+
+test('tasks-mover: findInsert — группы «begin» и «Week+», группы в Waiting', () => {
+  const { findInsert } = plugin;
+  const odd = ['# Week:', '## Week+', '- [ ] a', '## begin', '- [ ] b', '# Week+', '- [ ] p'];
+  assert.equal(findInsert(odd, 'tasks.md', 'Week end', 'Week+'), 3);
+  assert.equal(findInsert(odd, 'tasks.md', 'Week end', 'begin'), 5);
+  assert.equal(findInsert(odd, 'tasks.md', 'Week begin', 'begin'), 4);
+  const waiting = ['# Week:', '# Waiting', '- [ ] w', '## Ответ', '- [ ] x', '- [ ] y', '# Week+'];
+  assert.equal(findInsert(waiting, 'tasks.md', 'Waiting'), 3);
+  assert.equal(findInsert(waiting, 'tasks.md', 'Waiting', 'Ответ'), 6);
+  assert.equal(findInsert(waiting, 'tasks.md', 'Waiting begin', 'Ответ'), 4);
+});
+
+test('tasks-mover: findInsert — группы уже нет: конец раздела без группы', () => {
+  const { findInsert } = plugin;
+  assert.equal(findInsert(GROUPED, 'tasks.md', 'Week begin', 'Нет'), 3);
+  assert.equal(findInsert(GROUPED, 'tasks.md', 'Week+ end', 'Нет'), 9);
+  // группа другого раздела — тоже нет
+  assert.equal(findInsert(GROUPED, 'tasks.md', 'Week+ begin', 'Дом'), 9);
+});
+
+const HEADINGS = [[1, 'Week:'], [2, 'Сад'], [2, 'Дом'], [1, 'Waiting'], [2, 'Ответ'], [1, 'Week+'], [2, 'Сад'], [3, 'Глубже']]
+  .map(([level, heading]) => ({ level, heading }));
+
+// Меню переноса с поддельными Obsidian и редактором: пункты по заголовкам и
+// перенос из tasks-future.md в tasks.md по клику.
+function moveMenu(headings, target) {
+  const notices = [];
+  const { addMoveItems } = loadPlugin({ Notice: class { constructor(text) { notices.push(text); } } });
+  const file = { data: target };
+  const fake = {
+    app: {
+      vault: {
+        getAbstractFileByPath: (path) => (path === 'tasks.md' ? file : null),
+        process: async (f, fn) => { f.data = fn(f.data); },
+      },
+      metadataCache: { getFileCache: (f) => (f === file ? { headings } : null) },
+      plugins: { getPlugin: () => null },
+    },
+  };
+  const editor = { lineCount: () => 1, getLine: () => '- [ ] n', replaceRange: () => {} };
+  const items = [];
+  const menu = {
+    addSeparator: () => items.push({ title: '---' }),
+    addItem: (build) => {
+      const item = {};
+      const li = {
+        setTitle(t) { item.title = t; return li; },
+        onClick(fn) { item.click = fn; return li; },
+      };
+      build(li);
+      items.push(item);
+    },
+  };
+  addMoveItems(fake, menu, editor, { name: 'tasks-future.md' },
+    { startLine: 0, endLine: 1, text: '- [ ] n\n', copy: false });
+  const titles = items.map((i) => i.title).filter((t) => t === '---' || t.startsWith('tasks:'));
+  return {
+    titles,
+    notices,
+    file,
+    click: (title, evt) => items.find((i) => i.title === title).click(evt),
+  };
+}
+
+test('tasks-mover: меню переноса — группы после end своего раздела', () => {
+  const { titles } = moveMenu(HEADINGS, '');
+  assert.deepEqual(titles.slice(0, titles.indexOf('tasks: Week+ › Сад') + 1), [
+    'tasks: Week begin', 'tasks: Week end', 'tasks: Week › Сад', 'tasks: Week › Дом',
+    'tasks: Waiting', 'tasks: Waiting › Ответ',
+    '---',
+    'tasks: Week+ begin', 'tasks: Week+ end', 'tasks: Week+ › Сад',
+  ]);
+});
+
+test('tasks-mover: клик по группе — в конец, с Ctrl или Cmd — в начало', async () => {
+  const data = GROUPED.join('\n');
+  for (const [evt, at] of [[{}, 6], [undefined, 6], [{ ctrlKey: true }, 4], [{ metaKey: true }, 4]]) {
+    const menu = moveMenu(HEADINGS, data);
+    await menu.click('tasks: Week › Сад', evt);
+    const expected = [...GROUPED];
+    expected.splice(at, 0, '- [ ] n');
+    assert.equal(menu.file.data, expected.join('\n'), JSON.stringify(evt));
+    assert.deepEqual(menu.notices, ['Moved to tasks.md (Week › Сад)']);
+  }
+  const menu = moveMenu(HEADINGS, data);
+  await menu.click('tasks: Week end', { ctrlKey: true });
+  assert.equal(menu.file.data.split('\n')[3], '- [ ] n');
+  assert.deepEqual(menu.notices, ['Moved to tasks.md (Week end)']);
+});
