@@ -1,9 +1,8 @@
 name: test
 
 # Ноги ubuntu и windows — на каждый push и PR. macOS вынесен в test-macos.yml
-# и запускается только при правках того, что исполняет bash: очередь
-# macOS-раннеров у GitHub бывает по 15 минут, а коммиты без .sh там ничего
-# не проверяют. Шаги общие — в test-run.yml.
+# и запускается только вручную: macOS-раннеров у GitHub почти не бывает.
+# Шаги общие — в test-run.yml.
 on:
   push:
     branches: [main]
