@@ -606,6 +606,183 @@ function foldAllLists(editor) {
   return effects.length;
 }
 
+// ---- task views: which done tasks to hide, what to fold ----------------------
+
+// Fence-aware view of the lines: code[i] - the line is not markdown (fenced
+// block, frontmatter); indent[i] - the indent it counts with (a fenced block
+// counts with the indent of its opening line).
+function scanLines(lines) {
+  const code = new Array(lines.length).fill(false);
+  const indent = new Array(lines.length).fill(0);
+  const skip = frontmatterEnd(lines);
+  let fence = null, fenceIndent = 0;
+  for (let i = 0; i < lines.length; i++) {
+    if (i < skip) { code[i] = true; continue; }
+    if (fence) {
+      code[i] = true;
+      indent[i] = fenceIndent;
+      const close = lines[i].match(/^\s*(`{3,}|~{3,})\s*$/);
+      if (close && close[1][0] === fence[0] && close[1].length >= fence.length) fence = null;
+      continue;
+    }
+    indent[i] = indentWidth(lines[i]);
+    const open = lines[i].match(/^\s*(`{3,}(?=[^`]*$)|~{3,})/);
+    if (open) { fence = open[1]; fenceIndent = indent[i]; code[i] = true; }
+  }
+  return { code, indent };
+}
+
+// List items with children, plus every top-level task, in document order.
+// `end` is the last descendant line (`line` itself without children), `key` the
+// path of titles from the top level, numbered among equal ones.
+function listItems(lines) {
+  const { code, indent } = scanLines(lines);
+  const items = [];
+  const ancestors = [];
+  const seen = new Map();
+  for (let i = 0; i < lines.length; i++) {
+    if (code[i] || !LIST_RE.test(lines[i])) continue;
+    let end = i;
+    for (let j = i + 1; j < lines.length; j++) {
+      if (!lines[j].trim()) continue;
+      if (indent[j] <= indent[i]) break;
+      end = j;
+    }
+    const top = indent[i] === 0 && TASK_RE.test(lines[i]);
+    if (end === i && !top) continue;
+    while (ancestors.length && ancestors[ancestors.length - 1].end < i) ancestors.pop();
+    const parent = ancestors.length ? ancestors[ancestors.length - 1].key : '';
+    const name = projectTitle(lines[i].replace(LIST_RE, ''));
+    const path = `${parent}\n${name}`;
+    const nth = (seen.get(path) || 0) + 1;
+    seen.set(path, nth);
+    const item = {
+      key: nth > 1 ? `${path}\t#${nth}` : path,
+      name, parent, depth: ancestors.length, line: i, end, top,
+      done: /^[ \t]*(?:[-*+]|\d+[.)])[ \t]+\[x\]/i.test(lines[i]),
+    };
+    items.push(item);
+    ancestors.push(item);
+  }
+  return items;
+}
+
+// Done top-level tasks to hide: in every chain of them (blank lines do not break
+// it, anything else does) all but the `limit` lowest. [{ from, to, count }].
+function hiddenRuns(lines, limit) {
+  if (!(limit > 0)) return [];
+  const runs = [];
+  let chain = [];
+  const flush = () => {
+    const count = chain.length - limit;
+    if (count > 0) runs.push({ from: chain[0].line, to: chain[count - 1].end, count });
+    chain = [];
+  };
+  for (const item of listItems(lines)) {
+    if (!item.top) continue;
+    const prev = chain[chain.length - 1];
+    if (prev && lines.slice(prev.end + 1, item.line).some(l => l.trim())) flush();
+    if (item.done) chain.push(item);
+    else flush();
+  }
+  flush();
+  return runs;
+}
+
+function hiddenLabel(count, expanded) {
+  const unit = count % 10, tens = count % 100;
+  const word = unit === 1 && tens !== 11 ? 'закрытую'
+    : unit >= 2 && unit <= 4 && (tens < 12 || tens > 14) ? 'закрытые' : 'закрытых';
+  return `${expanded ? 'Скрыть' : 'Показать ещё'} ${count} ${word}`;
+}
+
+// Which item of `after` was which item of `before`, as a Map. Under the same
+// parent: an identical block, then the same title, then a title that grew or
+// shrank, then the same place among the lines the change left alone.
+function pairItems(beforeLines, before, afterLines, after) {
+  const max = Math.min(beforeLines.length, afterLines.length);
+  let head = 0, tail = 0;
+  while (head < max && beforeLines[head] === afterLines[head]) head++;
+  while (tail < max - head
+    && beforeLines[beforeLines.length - 1 - tail] === afterLines[afterLines.length - 1 - tail]) tail++;
+  const oldLine = line => {
+    if (line < head) return line;
+    if (line >= afterLines.length - tail) return line - afterLines.length + beforeLines.length;
+    return beforeLines.length === afterLines.length ? line : -1;
+  };
+
+  const block = (lines, item) => lines.slice(item.line, item.end + 1).join('\n');
+  const grew = (a, b) => !!a && !!b && (a.startsWith(b) || b.startsWith(a));
+  const passes = [
+    (a, b) => a.name === b.name && block(afterLines, a) === block(beforeLines, b),
+    (a, b) => a.name === b.name,
+    (a, b) => grew(a.name, b.name),
+    (a, b) => oldLine(a.line) === b.line,
+  ];
+
+  const pairs = new Map();
+  const taken = new Set();
+  const newKey = new Map(); // key in `before` -> key in `after`
+  const depth = Math.max(0, ...after.map(i => i.depth));
+  for (let d = 0; d <= depth; d++) {
+    const now = after.filter(i => i.depth === d);
+    const old = before.filter(i => i.depth === d);
+    for (const same of passes) {
+      for (const a of now) {
+        if (pairs.has(a)) continue;
+        const b = old.find(o => !taken.has(o) && (d === 0 || newKey.get(o.parent) === a.parent) && same(a, o));
+        if (!b) continue;
+        pairs.set(a, b);
+        taken.add(b);
+        newKey.set(b.key, a.key);
+      }
+    }
+  }
+  return pairs;
+}
+
+// What to fold and unfold after the editor went from `before` to `after`
+// ({ lines, folds: [{ from, to }] }). `external` - the file was rewritten from
+// outside, `caret` - the caret line in `after`.
+function foldPlan(before, after, { external, caret, singleOpen }) {
+  const old = listItems(before.lines);
+  const now = listItems(after.lines);
+  const pairs = pairItems(before.lines, old, after.lines, now);
+  const wasFolded = new Set(before.folds.map(f => f.from));
+  const current = new Map(after.folds.map(f => [f.from, f.to]));
+  const planned = new Map(current);
+
+  for (const item of now) {
+    const prev = pairs.get(item);
+    const parent = item.end > item.line;
+    if (external && prev) {
+      if (!wasFolded.has(prev.line)) planned.delete(item.line);
+      else if (parent) planned.set(item.line, item.end);
+    }
+    if (!item.top || !parent) continue;
+    if (external && (!prev || prev.end === prev.line)) planned.set(item.line, item.end);
+    const closed = item.done && prev && !prev.done;
+    if (closed && (external || !(caret > item.line && caret <= item.end))) planned.set(item.line, item.end);
+  }
+
+  // one open task: exactly one of the tasks already there got opened
+  if (singleOpen && !external) {
+    const open = now.filter(i => i.top && i.end > i.line && !planned.has(i.line));
+    const opened = open.filter(i => {
+      const prev = pairs.get(i);
+      return prev && !(prev.end > prev.line && !wasFolded.has(prev.line));
+    });
+    if (opened.length === 1) {
+      for (const item of open) if (item !== opened[0]) planned.set(item.line, item.end);
+    }
+  }
+
+  const result = { fold: [], unfold: [] };
+  for (const [from, to] of current) if (planned.get(from) !== to) result.unfold.push({ from, to });
+  for (const [from, to] of planned) if (current.get(from) !== to) result.fold.push({ from, to });
+  return result;
+}
+
 // ---- recent-files switcher -------------------------------------------------
 
 // Quick switcher clone that keeps the list in modified-time order: newest file
@@ -1433,4 +1610,8 @@ module.exports.shiftFoldsForInsertedLine = shiftFoldsForInsertedLine;
 module.exports.projectTitle = projectTitle;
 module.exports.findInsert = findInsert;
 module.exports.tasksPositions = tasksPositions;
+module.exports.listItems = listItems;
+module.exports.hiddenRuns = hiddenRuns;
+module.exports.hiddenLabel = hiddenLabel;
+module.exports.foldPlan = foldPlan;
 module.exports.addMoveItems = addMoveItems;
