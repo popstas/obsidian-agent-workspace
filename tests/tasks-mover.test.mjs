@@ -650,6 +650,15 @@ async function loadOnload(data) {
         build(text);
         return this;
       }
+      addToggle(build) {
+        const field = this.el.fields[this.name] = { desc: this.desc };
+        const toggle = {
+          setValue(v) { field.value = v; return this; },
+          onChange(f) { field.change = f; return this; },
+        };
+        build(toggle);
+        return this;
+      }
     },
   }, { window: { setInterval() {}, innerWidth: 800, innerHeight: 600 } });
   const instance = new spy.loaded();
@@ -712,6 +721,24 @@ test('tasks-mover: настройка Alternative model — пустое зна�
   assert.equal(instance.settings.altModel, 'haiku');
   await field.change('  ');
   assert.equal(instance.settings.altModel, '');
+});
+
+test('tasks-mover: настройки вида - 5 закрытых и одна задача по умолчанию, мусор не сохраняется', async () => {
+  const { instance, tabs } = await loadOnload({});
+  assert.deepEqual([instance.settings.visibleDone, instance.settings.singleOpen], [5, true]);
+  const containerEl = { fields: {}, empty() {} };
+  tabs[0].containerEl = containerEl;
+  tabs[0].display();
+  const count = containerEl.fields['Done tasks on screen'];
+  assert.equal(count.value, '5');
+  await count.change(' 0 ');
+  assert.equal(instance.settings.visibleDone, 0);
+  for (const junk of ['-1', '2.5', 'abc']) await count.change(junk);
+  assert.equal(instance.settings.visibleDone, 0);
+  await count.change('');
+  assert.equal(instance.settings.visibleDone, 5);
+  await containerEl.fields['One task unfolded'].change(false);
+  assert.equal(instance.settings.singleOpen, false);
 });
 
 // ---- группы «## <название>» внутри раздела -----------------------------------

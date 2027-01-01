@@ -3,15 +3,16 @@
 const {
   Plugin, Notice, Menu, MarkdownView, moment,
   SuggestModal, Keymap, prepareFuzzySearch, renderResults,
-  PluginSettingTab, Setting, requestUrl, editorLivePreviewField, Platform,
+  PluginSettingTab, Setting, requestUrl, editorLivePreviewField, editorInfoField, Platform,
 } = require('obsidian');
 
 // CodeMirror's fold effect — Obsidian provides @codemirror/* to plugins as
 // externals. Guarded so a missing module degrades gracefully instead of
 // breaking the whole plugin load.
 let foldEffect = null;
+let unfoldEffect = null;
 let foldedRanges = null;
-try { ({ foldEffect, foldedRanges } = require('@codemirror/language')); } catch (e) { /* noop */ }
+try { ({ foldEffect, unfoldEffect, foldedRanges } = require('@codemirror/language')); } catch (e) { /* noop */ }
 let cmView = null;
 try { cmView = require('@codemirror/view'); } catch (e) { /* noop */ }
 let cmState = null;
@@ -24,6 +25,10 @@ const DEFAULT_SETTINGS = {
   projectCwd: '',
   // model for a Ctrl/Cmd «Сделать задачу» start; '' = Ctrl does nothing special
   altModel: 'sonnet',
+  // done tasks left on screen at the bottom of every chain; 0 = hide none
+  visibleDone: 5,
+  // unfolding a task folds the other ones
+  singleOpen: true,
 };
 
 const FILES = ['tasks.md', 'projects.md', 'tasks-future.md', 'tasks-snoozed.md', 'tasks-recurring.md', 'ideas.md'];
@@ -542,22 +547,6 @@ function dispatchFolds(editor, blocks) {
 function foldDoneInWeek(editor) {
   if (!editor.cm || !foldEffect) return foldEffect ? 0 : -1;
   return dispatchFolds(editor, doneBlocksInWeek(editor));
-}
-
-// Fold only the tasks that became completed (or gained children) since the
-// previous call for this editor — `seen` holds the done-task lines it saw last
-// time. A task the user unfolded by hand stays open until its line changes.
-// A block holding the caret is skipped, so typing a child under a done task
-// does not fold the line being edited.
-function foldNewlyDone(editor, seen) {
-  if (!editor.cm || !foldEffect) return;
-  const blocks = doneBlocksInWeek(editor);
-  const prev = seen.get(editor.cm);
-  seen.set(editor.cm, new Set(blocks.map(b => b.text)));
-  if (!prev) return; // no baseline yet: file-open has already folded everything
-
-  const head = editor.posToOffset(editor.getCursor());
-  dispatchFolds(editor, blocks.filter(b => !prev.has(b.text) && !(head > b.from && head <= b.to)));
 }
 
 // ---- fold all lists ---------------------------------------------------------
@@ -1241,6 +1230,207 @@ function sessionPostProcessor(plugin) {
   };
 }
 
+// ---- task views: the editor layer -------------------------------------------
+
+const TASK_VIEW_FILES = ['tasks.md', 'projects.md', 'tasks-future.md'];
+
+// editor state as foldPlan takes it: lines and { from, to } fold lines
+function viewSnapshot(state) {
+  const folds = [];
+  for (const it = foldedRanges(state).iter(); it.value; it.next()) {
+    folds.push({ from: state.doc.lineAt(it.from).number - 1, to: state.doc.lineAt(it.to).number - 1 });
+  }
+  return { lines: state.doc.toString().split('\n'), folds };
+}
+
+function planEffects(state, plan) {
+  const effects = [];
+  // a fold is removed by its exact offsets, take them from the state
+  const drop = new Set(plan.unfold.map(f => `${f.from}:${f.to}`));
+  for (const it = foldedRanges(state).iter(); it.value; it.next()) {
+    const key = `${state.doc.lineAt(it.from).number - 1}:${state.doc.lineAt(it.to).number - 1}`;
+    if (drop.has(key)) effects.push(unfoldEffect.of({ from: it.from, to: it.to }));
+  }
+  const eol = line => state.doc.line(line + 1).to;
+  for (const f of plan.fold) effects.push(foldEffect.of({ from: eol(f.from), to: eol(f.to) }));
+  return effects;
+}
+
+// In TASK_VIEW_FILES: hide old done tasks behind a «Показать ещё» row and keep
+// one task unfolded. Only the view: nothing here changes the text.
+function taskViewExtension(plugin) {
+  if (!cmView || !cmState || !foldEffect || !editorInfoField) return [];
+  const { EditorView, Decoration, WidgetType } = cmView;
+  const { EditorState, StateField, StateEffect, Annotation } = cmState;
+
+  const init = StateEffect.define();    // the file path; starts the view
+  const toggle = StateEffect.define();  // show or hide the done tasks
+  const refresh = StateEffect.define(); // a setting changed
+  const own = Annotation.define();      // our folds, not to be planned again
+
+  class ToggleWidget extends WidgetType {
+    constructor(count, expanded) {
+      super();
+      this.count = count;
+      this.expanded = expanded;
+    }
+
+    eq(other) { return other.count === this.count && other.expanded === this.expanded; }
+
+    toDOM(view) {
+      const el = document.createElement('div');
+      el.className = 'tasks-mover-done-toggle';
+      el.setAttribute('role', 'button');
+      el.textContent = hiddenLabel(this.count, this.expanded);
+      el.style.cssText = 'cursor: pointer; color: var(--text-muted); font-size: var(--font-ui-small)';
+      // keep the caret where it is
+      el.addEventListener('mousedown', evt => evt.preventDefault());
+      el.addEventListener('click', evt => {
+        evt.preventDefault();
+        view.dispatch({ effects: toggle.of(!this.expanded) });
+      });
+      return el;
+    }
+
+    ignoreEvent() { return true; }
+  }
+
+  const off = { ready: false, path: '', expanded: false, deco: Decoration.none, hidden: Decoration.none };
+  const fileOf = state => {
+    const info = state.field(editorInfoField, false);
+    return info && info.file ? info.file.path : '';
+  };
+
+  const build = (state, path, expanded) => {
+    const deco = [];
+    const hidden = [];
+    for (const run of hiddenRuns(state.doc.toString().split('\n'), plugin.settings.visibleDone)) {
+      const from = state.doc.line(run.from + 1).from;
+      const widget = new ToggleWidget(run.count, expanded);
+      if (expanded) {
+        deco.push(Decoration.widget({ widget, block: true, side: -1 }).range(from));
+      } else {
+        const range = Decoration.replace({ widget, block: true }).range(from, state.doc.line(run.to + 1).to);
+        deco.push(range);
+        hidden.push(range);
+      }
+    }
+    return { ready: true, path, expanded, deco: Decoration.set(deco), hidden: Decoration.set(hidden) };
+  };
+
+  const inside = (ranges, pos) => {
+    let found = false;
+    ranges.between(pos, pos, (from, to) => { if (pos > from && pos < to) found = true; });
+    return found;
+  };
+
+  const field = StateField.define({
+    create: () => off,
+    update(value, tr) {
+      let { ready, path, expanded } = value;
+      let stale = tr.docChanged;
+      for (const e of tr.effects) {
+        if (e.is(init)) { ready = true; path = e.value; expanded = false; stale = true; }
+        else if (e.is(toggle)) { expanded = e.value; stale = true; }
+        else if (e.is(refresh)) stale = true;
+      }
+      // the pane has moved on to another file
+      if (!ready || fileOf(tr.state) !== path) return off;
+      let next = stale ? build(tr.state, path, expanded) : value;
+      // the user went inside the hidden part (search, link) - show it
+      if (!next.expanded && tr.selection && !tr.isUserEvent('set')
+        && inside(next.hidden, tr.state.selection.main.head)) {
+        next = build(tr.state, path, true);
+      }
+      return next;
+    },
+    provide: f => [
+      EditorView.decorations.from(f, value => value.deco),
+      EditorView.atomicRanges.of(view => view.state.field(f).hidden),
+    ],
+  });
+
+  // Typing or deleting must not touch what is not on screen: show it instead.
+  const guard = EditorState.transactionFilter.of(tr => {
+    if (!tr.docChanged) return tr;
+    if (!['input', 'delete', 'move'].some(e => tr.isUserEvent(e))) return tr;
+    const value = tr.startState.field(field, false);
+    if (!value || !value.ready) return tr;
+    let touched = false;
+    tr.changes.iterChangedRanges((from, to) => {
+      value.hidden.between(from, to, () => { touched = true; });
+    });
+    return touched ? { effects: toggle.of(true) } : tr;
+  });
+
+  // Folds are planned once per batch of synchronous transactions: a move, and
+  // Outliner's unfold - edit - fold again, are one change, not several.
+  const pending = new WeakMap(); // EditorView → { start, external }
+  const flush = view => {
+    const batch = pending.get(view);
+    pending.delete(view);
+    const value = view.state.field(field, false);
+    if (!batch || !value || !value.ready || batch.start.field(field, false)?.path !== value.path) return;
+    const plan = foldPlan(viewSnapshot(batch.start), viewSnapshot(view.state), {
+      external: batch.external,
+      caret: view.state.doc.lineAt(view.state.selection.main.head).number - 1,
+      singleOpen: plugin.settings.singleOpen,
+    });
+    const effects = planEffects(view.state, plan);
+    if (effects.length) view.dispatch({ effects, annotations: own.of(true) });
+  };
+
+  const listener = EditorView.updateListener.of(update => {
+    const value = update.state.field(field, false);
+    if (!value || !value.ready) return;
+    if (update.transactions.some(tr => tr.annotation(own))) return;
+    if (!update.docChanged && foldedRanges(update.startState) === foldedRanges(update.state)) return;
+    let batch = pending.get(update.view);
+    if (!batch) {
+      batch = { start: update.startState, external: false };
+      pending.set(update.view, batch);
+      queueMicrotask(() => flush(update.view));
+    }
+    // Obsidian reloading a file changed on disk
+    if (update.transactions.some(tr => tr.isUserEvent('set'))) batch.external = true;
+  });
+
+  plugin.taskView = { field, init, refresh, own };
+  return [field, guard, listener];
+}
+
+// Panes showing one of TASK_VIEW_FILES
+function taskViewPanes(plugin) {
+  return plugin.app.workspace.getLeavesOfType('markdown')
+    .map(leaf => leaf.view)
+    .filter(view => view.file && TASK_VIEW_FILES.includes(view.file.path) && view.editor && view.editor.cm);
+}
+
+// A file just opened in a pane: fold all its tasks and hide the old done ones.
+// A pane already set up is left as the user has it.
+function initTaskViews(plugin) {
+  const tv = plugin.taskView;
+  if (!tv) return;
+  for (const view of taskViewPanes(plugin)) {
+    const { cm } = view.editor;
+    const value = cm.state.field(tv.field, false);
+    if (!value || (value.ready && value.path === view.file.path)) continue;
+    const empty = { lines: [], folds: [] };
+    const plan = foldPlan(empty, viewSnapshot(cm.state), { external: true, caret: 0, singleOpen: false });
+    cm.dispatch({
+      effects: [...planEffects(cm.state, plan), tv.init.of(view.file.path)],
+      annotations: tv.own.of(true),
+    });
+  }
+}
+
+function refreshTaskViews(plugin) {
+  if (!plugin.taskView) return;
+  for (const view of taskViewPanes(plugin)) {
+    view.editor.cm.dispatch({ effects: plugin.taskView.refresh.of(null) });
+  }
+}
+
 class TasksMoverSettingTab extends PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);
@@ -1288,6 +1478,28 @@ class TasksMoverSettingTab extends PluginSettingTab {
         .setValue(this.plugin.settings.altModel)
         .onChange(async v => {
           this.plugin.settings.altModel = v.trim();
+          await this.plugin.saveData(this.plugin.settings);
+        }));
+    new Setting(containerEl)
+      .setName('Done tasks on screen')
+      .setDesc('In tasks.md, projects.md and tasks-future.md, how many of the lowest done tasks in a row stay visible; the rest hide behind «Показать ещё». 0: hide none.')
+      .addText(t => t
+        .setPlaceholder(String(DEFAULT_SETTINGS.visibleDone))
+        .setValue(String(this.plugin.settings.visibleDone))
+        .onChange(async v => {
+          const n = v.trim() === '' ? DEFAULT_SETTINGS.visibleDone : Number(v);
+          if (!Number.isInteger(n) || n < 0) return;
+          this.plugin.settings.visibleDone = n;
+          await this.plugin.saveData(this.plugin.settings);
+          refreshTaskViews(this.plugin);
+        }));
+    new Setting(containerEl)
+      .setName('One task unfolded')
+      .setDesc('Unfolding a task (or giving it its first subitem) folds the other ones. «Unfold all» keeps them all open.')
+      .addToggle(t => t
+        .setValue(this.plugin.settings.singleOpen)
+        .onChange(async v => {
+          this.plugin.settings.singleOpen = v;
           await this.plugin.saveData(this.plugin.settings);
         }));
   }
@@ -1441,48 +1653,13 @@ module.exports = class TasksMoverPlugin extends Plugin {
       },
     });
 
-    // Auto-fold completed tasks whenever tasks.md is opened.
-    this.registerEvent(this.app.workspace.on('file-open', file => {
-      if (!file || file.name !== 'tasks.md') return;
-      // defer so the editor is mounted and Obsidian's own fold-restore has run
-      window.setTimeout(() => {
-        const view = this.app.workspace.getActiveViewOfType(MarkdownView);
-        if (!view || view.file !== file || !view.editor) return;
-        foldDoneInWeek(view.editor);
-        foldNewlyDone(view.editor, this.seenDone); // baseline for later changes
-      }, 100);
-    }));
-
-    // Auto-fold a task the moment it is completed: by a checkbox click or edit
-    // in this editor (`editor-change`), or by an agent rewriting tasks.md on
-    // disk (`modify` — Obsidian then reloads the open editor). Debounced per
-    // editor, so a burst of edits is one pass over the final text.
-    this.seenDone = new WeakMap();   // EditorView → Set of done-task lines
-    const timers = new WeakMap();    // EditorView → pending timeout id
-    const schedule = editor => {
-      const cm = editor && editor.cm;
-      if (!cm) return;
-      window.clearTimeout(timers.get(cm));
-      timers.set(cm, window.setTimeout(() => foldNewlyDone(editor, this.seenDone), 400));
-    };
-    this.registerEvent(this.app.workspace.on('editor-change', (editor, info) => {
-      if (info && info.file && info.file.name === 'tasks.md') schedule(editor);
-    }));
-    this.registerEvent(this.app.vault.on('modify', file => {
-      if (file.name !== 'tasks.md') return;
-      for (const leaf of this.app.workspace.getLeavesOfType('markdown')) {
-        if (leaf.view.file === file) schedule(leaf.view.editor);
-      }
-    }));
-    // tasks.md already open when the plugin loads: fold and take the baseline
-    this.app.workspace.onLayoutReady(() => {
-      for (const leaf of this.app.workspace.getLeavesOfType('markdown')) {
-        const view = leaf.view;
-        if (!view.file || view.file.name !== 'tasks.md' || !view.editor) continue;
-        foldDoneInWeek(view.editor);
-        foldNewlyDone(view.editor, this.seenDone);
-      }
-    });
+    // Task views: set up every pane as it opens one of the task files.
+    this.registerEditorExtension(taskViewExtension(this));
+    // deferred: the editor is mounted and Obsidian has restored its folds
+    const setUp = () => window.setTimeout(() => initTaskViews(this), 100);
+    this.registerEvent(this.app.workspace.on('file-open', setUp));
+    this.registerEvent(this.app.workspace.on('layout-change', setUp));
+    this.app.workspace.onLayoutReady(setUp);
 
     this.addCommand({
       id: 'split-task-tail-to-child',
