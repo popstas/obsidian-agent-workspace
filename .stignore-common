@@ -42,6 +42,9 @@
 // focus-existing-tab: искать открытую вкладку только в текущей группе вкладок.
 !.obsidian/plugins/focus-existing-tab/data.json
 !**/.obsidian/plugins/focus-existing-tab/data.json
+// obsidian-outliner: перетаскивание строк мышью выключено - срывает клик по стрелке сворачивания.
+!.obsidian/plugins/obsidian-outliner/data.json
+!**/.obsidian/plugins/obsidian-outliner/data.json
 
 // ---- Obsidian: runtime-состояние плагинов (настройки, индексы, кэши) ----
 // Код плагинов синхронизируется — не переустанавливать же их на каждой машине.

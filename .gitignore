@@ -39,6 +39,10 @@ files/tasks.json
 !.obsidian/plugins/focus-existing-tab/
 .obsidian/plugins/focus-existing-tab/*
 !.obsidian/plugins/focus-existing-tab/data.json
+# obsidian-outliner: перетаскивание строк мышью выключено - срывает клик по стрелке сворачивания.
+!.obsidian/plugins/obsidian-outliner/
+.obsidian/plugins/obsidian-outliner/*
+!.obsidian/plugins/obsidian-outliner/data.json
 
 # Приватные рабочие материалы автора (планы/спеки/SDD, рабочий список задач
 # репозитория) — не для публичного репо.

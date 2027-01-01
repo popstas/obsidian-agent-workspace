@@ -25,11 +25,11 @@
     },
     {
       "path": "INTEGRATION.md",
-      "sha256": "44945f83110d33f78d2ada2e75b7fd0ba1656915bf87f9c39d4a5ee9f2f5437f"
+      "sha256": "8b898f1e74bdec5f085d3b8770b59f32f3895d3f6419b472f34160a5c59480f8"
     },
     {
       "path": "CONTRIBUTING.md",
-      "sha256": "e42b0f6ee972ab7d7e65dd056911401cb7f0aebe5e745a2bc3584dc0b76baa37"
+      "sha256": "ac20738248b314447421b28bf8d474e4835aa38655c36a04ed50391e72cf54a7"
     }
   ],
   "baseOnly": [

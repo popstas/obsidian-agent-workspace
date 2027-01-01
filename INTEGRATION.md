@@ -765,8 +765,8 @@ mkdir -p .workspace && git mv .claude/vault-config.md .workspace/
 `graph.json`, настройки и кэши плагинов (`plugins/*/data.json`, `*.db`, `cache/`), `.trash`,
 `.git`, сгенерированный `files/tasks.json`, `.claude/settings.local.json` и мусор ОС.
 Синхронизируются намеренно: `community-plugins.json`, `core-plugins.json`, `appearance.json`,
-`hotkeys.json`, сниппеты, код плагинов и настройки двух плагинов, которыми владеет вольт, —
-`file-explorer-plus` и `obsidian-icon-folder`.
+`hotkeys.json`, сниппеты, код плагинов и настройки четырёх плагинов, которыми владеет вольт, —
+`file-explorer-plus`, `obsidian-icon-folder`, `focus-existing-tab` и `obsidian-outliner`.
 
 Условие, на котором это держится: **Obsidian запущен на одной машине за раз**, и эти json
 не правятся на диске, пока он открыт, — иначе он перезапишет их своим состоянием. Конфликты
