@@ -95,9 +95,11 @@ const SYNCED = [
   '.obsidian/templates.json',
   '.obsidian/types.json',
   '.obsidian/snippets/tab-width.css',
-  // Два плагина, чьими настройками владеет вольт, а не устройство.
+  // Плагины, чьими настройками владеет вольт, а не устройство.
   '.obsidian/plugins/file-explorer-plus/data.json',
   '.obsidian/plugins/obsidian-icon-folder/data.json',
+  '.obsidian/plugins/focus-existing-tab/data.json',
+  '.obsidian/plugins/obsidian-outliner/data.json',
   // Код плагинов ставится один раз и разъезжается синком.
   '.obsidian/plugins/tasks-mover/main.js',
   '.obsidian/plugins/tasks-mover/manifest.json',
