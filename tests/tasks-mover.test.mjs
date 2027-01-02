@@ -1031,6 +1031,14 @@ test('вид задач: одинаковые названия - складка 
   assert.deepEqual(plan({ lines, folds: [first] }, { lines: swapped, folds: [] }, { external: true }).fold, [{ from: 2, to: 3 }]);
 });
 
+test('вид задач: одноимённая вставлена выше, а старая изменена - складки по подпунктам', () => {
+  const lines = ['- [ ] полить', '\t- кактус'];
+  const after = ['- [ ] полить', '\t- фикус', '- [ ] полить', '\t- кактус', '\t- алоэ'];
+  // старая была развёрнута: развёрнутой остаётся она, новая свёрнута
+  assert.deepEqual(plan({ lines, folds: [] }, { lines: after, folds: [] }, { external: true }),
+    { fold: [{ from: 0, to: 1 }], unfold: [] });
+});
+
 test('вид задач: агент закрыл развёрнутую задачу и унёс её вверх - свёрнута, остальные как были', () => {
   const after = [DOC[0], '- [x] бета ✅ 2027-01-02', '\t- б1', ...DOC.slice(1, 4), ...DOC.slice(6)];
   const folds = FOLDED.filter(f => f.from !== at(DOC, 'бета'));

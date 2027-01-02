@@ -686,8 +686,9 @@ function hiddenLabel(count, expanded) {
 }
 
 // Which item of `after` was which item of `before`, as a Map. Under the same
-// parent: an identical block, then the same title, then a title that grew or
-// shrank, then the same place among the lines the change left alone.
+// parent: an identical block, then the same title with a subitem in common, then
+// the same title, then a title that grew or shrank, then the same place among
+// the lines the change left alone.
 function pairItems(beforeLines, before, afterLines, after) {
   const max = Math.min(beforeLines.length, afterLines.length);
   let head = 0, tail = 0;
@@ -701,9 +702,12 @@ function pairItems(beforeLines, before, afterLines, after) {
   };
 
   const block = (lines, item) => lines.slice(item.line, item.end + 1).join('\n');
+  const subitems = (lines, item) => lines.slice(item.line + 1, item.end + 1).filter(l => l.trim());
   const grew = (a, b) => !!a && !!b && (a.startsWith(b) || b.startsWith(a));
   const passes = [
     (a, b) => a.name === b.name && block(afterLines, a) === block(beforeLines, b),
+    (a, b) => a.name === b.name
+      && subitems(afterLines, a).some(l => subitems(beforeLines, b).includes(l)),
     (a, b) => a.name === b.name,
     (a, b) => grew(a.name, b.name),
     (a, b) => oldLine(a.line) === b.line,
@@ -1341,13 +1345,15 @@ function taskViewExtension(plugin) {
   // panel is open. The caret may be there already when a link opens the file.
   const goesInside = (tr, hidden) => {
     if (tr.isUserEvent('set')) return false;
+    // Position 0 never counts: every file opens there, and the arrows stop there
+    // when the block is at the top of the file.
     if (tr.selection || tr.docChanged || tr.effects.some(e => e.is(init))) {
       const head = tr.state.selection.main.head;
-      if (touches(hidden, head, head)) return true;
+      if (head > 0 && touches(hidden, head, head)) return true;
     }
     // a scrollIntoView effect (CodeMirror's ScrollTarget), not a restored scroll
     return tr.effects.some(e => e.value && e.value.range && e.value.isSnapshot === false
-      && touches(hidden, e.value.range.from, e.value.range.to));
+      && e.value.range.to > 0 && touches(hidden, e.value.range.from, e.value.range.to));
   };
 
   const field = StateField.define({
@@ -1372,11 +1378,14 @@ function taskViewExtension(plugin) {
   });
 
   // Typing or deleting must not touch what is not on screen: show it instead.
+  // Commands and Outliner edit without a userEvent: they are stopped when the
+  // selection they work on reaches into the hidden part. A reload is never.
   const guard = EditorState.transactionFilter.of(tr => {
-    if (!tr.docChanged) return tr;
-    if (!['input', 'delete', 'move'].some(e => tr.isUserEvent(e))) return tr;
+    if (!tr.docChanged || ['set', 'undo', 'redo'].some(e => tr.isUserEvent(e))) return tr;
     const value = tr.startState.field(field, false);
     if (!value || !value.ready) return tr;
+    const typed = ['input', 'delete', 'move'].some(e => tr.isUserEvent(e));
+    if (!typed && !tr.startState.selection.ranges.some(r => !r.empty && touches(value.hidden, r.from, r.to))) return tr;
     let touched = false;
     tr.changes.iterChangedRanges((from, to) => {
       value.hidden.between(from, to, () => { touched = true; });
@@ -1412,12 +1421,23 @@ function taskViewExtension(plugin) {
   const jumpBack = view => {
     const block = edge(view, false);
     if (block === -1) return false;
-    view.dispatch({ selection: { anchor: Math.max(0, block - 1) }, scrollIntoView: true, userEvent: 'select' });
+    // a block at the top of the file: nowhere to go, Outliner would step inside
+    if (block > 0) view.dispatch({ selection: { anchor: block - 1 }, scrollIntoView: true, userEvent: 'select' });
     return true;
+  };
+  const upAtTop = view => {
+    const value = view.state.field(field, false);
+    if (!value || !value.ready) return false;
+    let end = -1;
+    value.hidden.between(0, 0, (from, to) => { end = to; });
+    const sel = view.state.selection.main;
+    // moveVertically: a wrapped line under the block still has rows to go up
+    return end !== -1 && sel.empty && view.moveVertically(sel, false).head <= end;
   };
   const keys = cmState.Prec.highest(cmView.keymap.of([
     { key: 'Backspace', run: show(false) },
     { key: 'Delete', run: show(true) },
+    { key: 'ArrowUp', run: upAtTop },
     { key: 'ArrowLeft', run: jumpBack },
     { win: 'Ctrl-ArrowLeft', linux: 'Ctrl-ArrowLeft', run: jumpBack },
   ]));
