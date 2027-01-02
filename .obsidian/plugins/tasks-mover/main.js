@@ -1424,17 +1424,21 @@ function taskViewExtension(plugin) {
 
   // Folds are planned once per batch of synchronous transactions: a move, and
   // Outliner's unfold - edit - fold again, are one change, not several.
-  const pending = new WeakMap(); // EditorView → { start, external }
+  const pending = new WeakMap(); // EditorView → { start, external, history }
   const flush = view => {
     const batch = pending.get(view);
     pending.delete(view);
     const value = view.state.field(field, false);
     if (!batch || !value || !value.ready || batch.start.field(field, false)?.path !== value.path) return;
+    const caret = view.state.doc.lineAt(view.state.selection.main.head).number - 1;
     const plan = foldPlan(viewSnapshot(batch.start), viewSnapshot(view.state), {
-      external: batch.external,
-      caret: view.state.doc.lineAt(view.state.selection.main.head).number - 1,
+      // undo and redo bring text back, not folds: keep them as for a reload
+      external: batch.external || batch.history,
+      caret,
       singleOpen: plugin.settings.singleOpen,
     });
+    // an undo puts the caret where the change was: do not fold over it
+    if (batch.history) plan.fold = plan.fold.filter(f => !(caret > f.from && caret <= f.to));
     const effects = planEffects(view.state, plan);
     if (effects.length) view.dispatch({ effects, annotations: own.of(true) });
   };
@@ -1446,12 +1450,13 @@ function taskViewExtension(plugin) {
     if (!update.docChanged && foldedRanges(update.startState) === foldedRanges(update.state)) return;
     let batch = pending.get(update.view);
     if (!batch) {
-      batch = { start: update.startState, external: false };
+      batch = { start: update.startState, external: false, history: false };
       pending.set(update.view, batch);
       queueMicrotask(() => flush(update.view));
     }
     // Obsidian reloading a file changed on disk
     if (update.transactions.some(tr => tr.isUserEvent('set'))) batch.external = true;
+    if (update.transactions.some(tr => tr.isUserEvent('undo') || tr.isUserEvent('redo'))) batch.history = true;
   });
 
   plugin.taskView = { field, init, refresh, own };
