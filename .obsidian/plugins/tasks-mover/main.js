@@ -1295,7 +1295,11 @@ function taskViewExtension(plugin) {
     ignoreEvent() { return true; }
   }
 
-  const off = { ready: false, path: '', expanded: false, deco: Decoration.none, hidden: Decoration.none };
+  const off = {
+    ready: false, path: '', expanded: false,
+    deco: Decoration.none, hidden: Decoration.none, atomic: Decoration.none,
+  };
+  const skipped = Decoration.mark({});
   const fileOf = state => {
     const info = state.field(editorInfoField, false);
     return info && info.file ? info.file.path : '';
@@ -1304,6 +1308,7 @@ function taskViewExtension(plugin) {
   const build = (state, path, expanded) => {
     const deco = [];
     const hidden = [];
+    const atomic = [];
     for (const run of hiddenRuns(state.doc.toString().split('\n'), plugin.settings.visibleDone)) {
       const from = state.doc.line(run.from + 1).from;
       const widget = new ToggleWidget(run.count, expanded);
@@ -1313,15 +1318,36 @@ function taskViewExtension(plugin) {
         const range = Decoration.replace({ widget, block: true }).range(from, state.doc.line(run.to + 1).to);
         deco.push(range);
         hidden.push(range);
+        // one position wider: the arrows go from the line before to the line
+        // after, not to the block's ends (and into a fold inside it)
+        atomic.push(skipped.range(Math.max(0, range.from - 1), Math.min(state.doc.length, range.to + 1)));
       }
     }
-    return { ready: true, path, expanded, deco: Decoration.set(deco), hidden: Decoration.set(hidden) };
+    return {
+      ready: true, path, expanded,
+      deco: Decoration.set(deco), hidden: Decoration.set(hidden), atomic: Decoration.set(atomic),
+    };
   };
 
-  const inside = (ranges, pos) => {
+  const touches = (ranges, from, to) => {
     let found = false;
-    ranges.between(pos, pos, (from, to) => { if (pos > from && pos < to) found = true; });
+    ranges.between(from, to, () => { found = true; });
     return found;
+  };
+
+  // Did the transaction take the user into the hidden part? A selection there
+  // (search, link), an edit that moved the caret's line there (Tab, «move up»),
+  // or a scroll there: the in-file search only highlights and scrolls while its
+  // panel is open. The caret may be there already when a link opens the file.
+  const goesInside = (tr, hidden) => {
+    if (tr.isUserEvent('set')) return false;
+    if (tr.selection || tr.docChanged || tr.effects.some(e => e.is(init))) {
+      const head = tr.state.selection.main.head;
+      if (touches(hidden, head, head)) return true;
+    }
+    // a scrollIntoView effect (CodeMirror's ScrollTarget), not a restored scroll
+    return tr.effects.some(e => e.value && e.value.range && e.value.isSnapshot === false
+      && touches(hidden, e.value.range.from, e.value.range.to));
   };
 
   const field = StateField.define({
@@ -1336,17 +1362,12 @@ function taskViewExtension(plugin) {
       }
       // the pane has moved on to another file
       if (!ready || fileOf(tr.state) !== path) return off;
-      let next = stale ? build(tr.state, path, expanded) : value;
-      // the user went inside the hidden part (search, link) - show it
-      if (!next.expanded && tr.selection && !tr.isUserEvent('set')
-        && inside(next.hidden, tr.state.selection.main.head)) {
-        next = build(tr.state, path, true);
-      }
-      return next;
+      const next = stale ? build(tr.state, path, expanded) : value;
+      return !next.expanded && goesInside(tr, next.hidden) ? build(tr.state, path, true) : next;
     },
     provide: f => [
       EditorView.decorations.from(f, value => value.deco),
-      EditorView.atomicRanges.of(view => view.state.field(f).hidden),
+      EditorView.atomicRanges.of(view => view.state.field(f).atomic),
     ],
   });
 
@@ -1362,6 +1383,44 @@ function taskViewExtension(plugin) {
     });
     return touched ? { effects: toggle.of(true) } : tr;
   });
+
+  // Outliner's own Backspace, Delete and ArrowLeft reach into the neighbour
+  // line: its edits carry no userEvent (the guard does not see them), its caret
+  // lands inside the block. The keys are handled here when next to it.
+  // Backward: before the text of the line under a hidden block; forward: at the
+  // end of the line over it. Returns the block's start, or -1.
+  const edge = (view, forward) => {
+    const value = view.state.field(field, false);
+    const { selection, doc } = view.state;
+    if (!value || !value.ready || selection.ranges.length > 1 || !selection.main.empty) return -1;
+    const { head } = selection.main;
+    const line = doc.lineAt(head);
+    const marker = line.text.match(LIST_RE);
+    const next = forward ? line.to + 1 : line.from - 1;
+    const atEdge = forward ? head === line.to : head <= line.from + (marker ? marker[0].length : 0);
+    let block = -1;
+    if (atEdge && next >= 0 && next <= doc.length) {
+      value.hidden.between(next, next, from => { block = from; });
+    }
+    return block;
+  };
+  const show = forward => view => {
+    if (edge(view, forward) === -1) return false;
+    view.dispatch({ effects: toggle.of(true) });
+    return true;
+  };
+  const jumpBack = view => {
+    const block = edge(view, false);
+    if (block === -1) return false;
+    view.dispatch({ selection: { anchor: Math.max(0, block - 1) }, scrollIntoView: true, userEvent: 'select' });
+    return true;
+  };
+  const keys = cmState.Prec.highest(cmView.keymap.of([
+    { key: 'Backspace', run: show(false) },
+    { key: 'Delete', run: show(true) },
+    { key: 'ArrowLeft', run: jumpBack },
+    { win: 'Ctrl-ArrowLeft', linux: 'Ctrl-ArrowLeft', run: jumpBack },
+  ]));
 
   // Folds are planned once per batch of synchronous transactions: a move, and
   // Outliner's unfold - edit - fold again, are one change, not several.
@@ -1396,7 +1455,7 @@ function taskViewExtension(plugin) {
   });
 
   plugin.taskView = { field, init, refresh, own };
-  return [field, guard, listener];
+  return [field, guard, keys, listener];
 }
 
 // Panes showing one of TASK_VIEW_FILES
@@ -1417,6 +1476,9 @@ function initTaskViews(plugin) {
     if (!value || (value.ready && value.path === view.file.path)) continue;
     const empty = { lines: [], folds: [] };
     const plan = foldPlan(empty, viewSnapshot(cm.state), { external: true, caret: 0, singleOpen: false });
+    // a link has put the caret into a task's subitems: leave that one open
+    const caret = cm.state.doc.lineAt(cm.state.selection.main.head).number - 1;
+    plan.fold = plan.fold.filter(f => !(caret > f.from && caret <= f.to));
     cm.dispatch({
       effects: [...planEffects(cm.state, plan), tv.init.of(view.file.path)],
       annotations: tv.own.of(true),
