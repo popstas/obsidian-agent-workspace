@@ -650,6 +650,15 @@ async function loadOnload(data) {
         build(text);
         return this;
       }
+      addToggle(build) {
+        const field = this.el.fields[this.name] = { desc: this.desc };
+        const toggle = {
+          setValue(v) { field.value = v; return this; },
+          onChange(f) { field.change = f; return this; },
+        };
+        build(toggle);
+        return this;
+      }
     },
   }, { window: { setInterval() {}, innerWidth: 800, innerHeight: 600 } });
   const instance = new spy.loaded();
@@ -712,6 +721,24 @@ test('tasks-mover: настройка Alternative model — пустое зна�
   assert.equal(instance.settings.altModel, 'haiku');
   await field.change('  ');
   assert.equal(instance.settings.altModel, '');
+});
+
+test('tasks-mover: настройки вида - 5 закрытых и одна задача по умолчанию, мусор не сохраняется', async () => {
+  const { instance, tabs } = await loadOnload({});
+  assert.deepEqual([instance.settings.visibleDone, instance.settings.singleOpen], [5, true]);
+  const containerEl = { fields: {}, empty() {} };
+  tabs[0].containerEl = containerEl;
+  tabs[0].display();
+  const count = containerEl.fields['Done tasks on screen'];
+  assert.equal(count.value, '5');
+  await count.change(' 0 ');
+  assert.equal(instance.settings.visibleDone, 0);
+  for (const junk of ['-1', '2.5', 'abc']) await count.change(junk);
+  assert.equal(instance.settings.visibleDone, 0);
+  await count.change('');
+  assert.equal(instance.settings.visibleDone, 5);
+  await containerEl.fields['One task unfolded'].change(false);
+  assert.equal(instance.settings.singleOpen, false);
 });
 
 // ---- группы «## <название>» внутри раздела -----------------------------------
@@ -840,4 +867,232 @@ test('tasks-mover: клик по группе — в конец, с Ctrl или 
   await menu.click('tasks: Week end', { ctrlKey: true });
   assert.equal(menu.file.data.split('\n')[3], '- [ ] n');
   assert.deepEqual(menu.notices, ['Moved to tasks.md (Week end)']);
+});
+
+// ---- вид списков задач: расчёт скрытых закрытых и складок -------------------
+
+const json = v => JSON.parse(JSON.stringify(v));
+const listItems = lines => json(plugin.listItems(lines));
+const hiddenRuns = (lines, limit) => json(plugin.hiddenRuns(lines, limit));
+
+// номер строки по куску текста (он обязан быть в списке ровно один раз)
+const at = (lines, text) => {
+  const found = lines.flatMap((l, i) => (l.includes(text) ? [i] : []));
+  assert.equal(found.length, 1, `строка «${text}»`);
+  return found[0];
+};
+const span = (lines, head, last) => ({ from: at(lines, head), to: at(lines, last) });
+const plan = (before, after, opts = {}) => {
+  const r = json(plugin.foldPlan(before, after, { external: false, caret: 0, singleOpen: true, ...opts }));
+  const byLine = (a, b) => a.from - b.from;
+  return { fold: r.fold.sort(byLine), unfold: r.unfold.sort(byLine) };
+};
+const NOTHING = { fold: [], unfold: [] };
+
+const done = (n, subs = 0) => [`- [x] закрытая ${n} ✅ 2027-01-01`, ...Array.from({ length: subs }, (_, i) => `\t- шаг ${n}.${i + 1}`)];
+const doneRange = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => done(from + i)).flat();
+
+test('вид задач: listItems - пункты с подпунктами и все задачи верхнего уровня', () => {
+  const lines = [
+    '# Week:',
+    '- [ ] альфа ➕ 2027-01-01',
+    '\t- раз',
+    '\t\t- глубже',
+    '',
+    '\t- два',
+    '',
+    '- [x] бета',
+    '- просто пункт',
+    '\t- внутри',
+    '- без детей',
+  ];
+  const items = listItems(lines);
+  assert.deepEqual(items.map(i => [i.line, i.end, i.top, i.done]), [
+    [1, 5, true, false],
+    [2, 3, false, false],
+    [7, 7, true, true],
+    [8, 9, false, false],
+  ]);
+  assert.equal(new Set(items.map(i => i.key)).size, 4);
+});
+
+test('вид задач: одинаковые названия получают разные ключи, даты и чекбокс в ключ не входят', () => {
+  const a = listItems(['- [ ] полить ➕ 2027-01-01', '- [ ] полить', '- [x] чай ✅ 2027-01-02']);
+  const b = listItems(['- [x] полить ➕ 2027-01-01 ✅ 2027-01-02', '- [ ] полить', '- [ ] чай']);
+  assert.notEqual(a[0].key, a[1].key);
+  assert.deepEqual(a.map(i => i.key), b.map(i => i.key));
+});
+
+test('вид задач: строки внутри блока кода - не задачи', () => {
+  const lines = [
+    '- [ ] с примером',
+    '\t```',
+    '- [x] это код',
+    '\t```',
+    '```',
+    '- [x] тоже код',
+    '```',
+    '- [x] настоящая',
+  ];
+  assert.deepEqual(listItems(lines).map(i => [i.line, i.end]), [[0, 3], [7, 7]]);
+  const code = ['```', ...doneRange(1, 9), '```'];
+  assert.deepEqual(hiddenRuns(code, 5), []);
+});
+
+test('вид задач: из семи закрытых скрыты две верхние вместе с подпунктами', () => {
+  const lines = ['# Week:', '', ...done(1, 2), ...done(2, 1), ...doneRange(3, 7), '- [ ] открытая'];
+  assert.deepEqual(hiddenRuns(lines, 5), [{ from: at(lines, 'закрытая 1 '), to: at(lines, 'шаг 2.1'), count: 2 }]);
+  assert.deepEqual(hiddenRuns(lines, 0), []);
+  assert.deepEqual(hiddenRuns(['# Week:', ...doneRange(1, 5)], 5), []);
+});
+
+test('вид задач: пустая строка цепочку не рвёт, заголовок, открытая задача и текст рвут', () => {
+  const blank = [...doneRange(1, 3), '', ...doneRange(4, 7)];
+  assert.deepEqual(hiddenRuns(blank, 5), [{ from: 0, to: 1, count: 2 }]);
+  for (const breaker of ['## группа', '- [ ] открытая', 'абзац', '- простой пункт', '- [-] отменённая']) {
+    assert.deepEqual(hiddenRuns([...doneRange(1, 4), breaker, ...doneRange(5, 8)], 5), [], breaker);
+  }
+  const two = [...doneRange(1, 6), '## группа', ...doneRange(11, 17)];
+  assert.deepEqual(hiddenRuns(two, 5).map(r => r.count), [1, 2]);
+});
+
+test('вид задач: закрытая в конце файла без перевода строки', () => {
+  const lines = [...doneRange(1, 5), ...done(6, 2)];
+  assert.deepEqual(hiddenRuns(lines, 5), [{ from: 0, to: 0, count: 1 }]);
+  assert.deepEqual(hiddenRuns([...doneRange(1, 5), ...done(6, 2), ''], 1), [{ from: 0, to: 4, count: 5 }]);
+  assert.deepEqual(listItems(lines).at(-1), { ...listItems(lines).at(-1), line: 5, end: lines.length - 1 });
+});
+
+test('вид задач: подпись строки «ещё N закрытых»', () => {
+  const cases = [[1, 'закрытую'], [2, 'закрытые'], [5, 'закрытых'], [11, 'закрытых'], [12, 'закрытых'], [21, 'закрытую'], [85, 'закрытых']];
+  for (const [n, word] of cases) {
+    assert.equal(plugin.hiddenLabel(n, false), `Показать ещё ${n} ${word}`);
+    assert.equal(plugin.hiddenLabel(n, true), `Скрыть ${n} ${word}`);
+  }
+});
+
+const DOC = [
+  '# Week:',
+  '- [ ] альфа',
+  '\t- а1',
+  '\t\t- а1.1',
+  '- [ ] бета',
+  '\t- б1',
+  '- [ ] гамма',
+  '\t- г1',
+  '- [ ] дельта без подпунктов',
+];
+// вложенный «а1» - строка над «а1.1»
+const nested = lines => ({ from: at(lines, 'а1.1') - 1, to: at(lines, 'а1.1') });
+const FOLDED = [span(DOC, 'альфа', 'а1.1'), nested(DOC), span(DOC, 'бета', 'б1'), span(DOC, 'гамма', 'г1')];
+
+test('вид задач: внешняя правка в двух местах сохраняет складки между ними, вложенную тоже', () => {
+  const after = DOC.map(l => l.replace('- а1.1', '- а1.1 дописано').replace('- г1', '- г1 дописано'));
+  // редактор заменил кусок от первой до последней правки - складки в нём пропали
+  assert.deepEqual(plan({ lines: DOC, folds: FOLDED }, { lines: after, folds: [] }, { external: true }),
+    { fold: FOLDED, unfold: [] });
+  assert.deepEqual(plan({ lines: DOC, folds: FOLDED }, { lines: after, folds: FOLDED }, { external: true }), NOTHING);
+});
+
+test('вид задач: подпункт, дописанный в конец свёрнутой задачи, уходит под складку', () => {
+  const after = [...DOC.slice(0, 6), '\t- б2 от агента', ...DOC.slice(6)];
+  const r = plan({ lines: DOC, folds: [span(DOC, 'бета', 'б1')] }, { lines: after, folds: [span(after, 'бета', 'б1')] }, { external: true });
+  assert.deepEqual(r, { fold: [span(after, 'бета', 'б2')], unfold: [span(after, 'бета', 'б1')] });
+});
+
+test('вид задач: новая задача от агента свёрнута, развёрнутая остаётся развёрнутой', () => {
+  const after = [...DOC, '- [ ] эпсилон', '\t- э1', ''];
+  after[at(DOC, 'дельта')] = '- [ ] дельта без подпунктов';
+  const folds = FOLDED.filter(f => f.from !== at(DOC, 'бета'));
+  const r = plan({ lines: DOC, folds }, { lines: after, folds }, { external: true });
+  assert.deepEqual(r, { fold: [span(after, 'эпсилон', 'э1')], unfold: [] });
+});
+
+test('вид задач: первый подпункт от агента сворачивается', () => {
+  const after = [...DOC, '\t- д1'];
+  const r = plan({ lines: DOC, folds: FOLDED }, { lines: after, folds: FOLDED }, { external: true });
+  assert.deepEqual(r.fold, [span(after, 'дельта', 'д1')]);
+});
+
+test('вид задач: складка, смещённая заменой на развёрнутую задачу, снимается', () => {
+  const folds = FOLDED.filter(f => f.from !== at(DOC, 'бета'));
+  const stray = span(DOC, 'бета', 'б1');
+  const r = plan({ lines: DOC, folds }, { lines: DOC, folds: [...folds, stray] }, { external: true });
+  assert.deepEqual(r, { fold: [], unfold: [stray] });
+});
+
+test('вид задач: одинаковые названия - складка не переходит на вторую', () => {
+  const lines = ['- [ ] полить', '\t- кактус', '- [ ] полить', '\t- фикус'];
+  const first = { from: 0, to: 1 };
+  const after = ['- [ ] чай', ...lines];
+  assert.deepEqual(plan({ lines, folds: [first] }, { lines: after, folds: [] }, { external: true }).fold, [{ from: 1, to: 2 }]);
+  // агент поменял задачи местами: складка едет за своими подпунктами
+  const swapped = [...lines.slice(2), ...lines.slice(0, 2)];
+  assert.deepEqual(plan({ lines, folds: [first] }, { lines: swapped, folds: [] }, { external: true }).fold, [{ from: 2, to: 3 }]);
+});
+
+test('вид задач: одноимённая вставлена выше, а старая изменена - складки по подпунктам', () => {
+  const lines = ['- [ ] полить', '\t- кактус'];
+  const after = ['- [ ] полить', '\t- фикус', '- [ ] полить', '\t- кактус', '\t- алоэ'];
+  // старая была развёрнута: развёрнутой остаётся она, новая свёрнута
+  assert.deepEqual(plan({ lines, folds: [] }, { lines: after, folds: [] }, { external: true }),
+    { fold: [{ from: 0, to: 1 }], unfold: [] });
+});
+
+test('вид задач: агент закрыл развёрнутую задачу и унёс её вверх - свёрнута, остальные как были', () => {
+  const after = [DOC[0], '- [x] бета ✅ 2027-01-02', '\t- б1', ...DOC.slice(1, 4), ...DOC.slice(6)];
+  const folds = FOLDED.filter(f => f.from !== at(DOC, 'бета'));
+  const r = plan({ lines: DOC, folds }, { lines: after, folds: [] }, { external: true, caret: 2 });
+  assert.deepEqual(r.fold, [
+    span(after, 'бета', 'б1'), span(after, 'альфа', 'а1.1'),
+    nested(after), span(after, 'гамма', 'г1'),
+  ]);
+});
+
+test('вид задач: агент дописал ссылку в название развёрнутой задачи - она остаётся развёрнутой', () => {
+  const after = DOC.map(l => l.replace('бета', 'бета [[Заметка]]'));
+  const longer = [...after.slice(0, 6), '\t- б2', ...after.slice(6)];
+  const folds = FOLDED.filter(f => f.from !== at(DOC, 'бета'));
+  const r = plan({ lines: DOC, folds }, { lines: longer, folds: [] }, { external: true });
+  assert.ok(!r.fold.some(f => f.from === at(longer, 'бета')));
+});
+
+test('вид задач: развернул бету при открытой альфе - сворачивается только альфа', () => {
+  const before = FOLDED.filter(f => f.from !== at(DOC, 'альфа'));
+  const after = before.filter(f => f.from !== at(DOC, 'бета'));
+  assert.deepEqual(plan({ lines: DOC, folds: before }, { lines: DOC, folds: after }),
+    { fold: [span(DOC, 'альфа', 'а1.1')], unfold: [] });
+  assert.deepEqual(plan({ lines: DOC, folds: before }, { lines: DOC, folds: after }, { singleOpen: false }), NOTHING);
+});
+
+test('вид задач: «развернуть всё» оставляет развёрнутыми все', () => {
+  assert.deepEqual(plan({ lines: DOC, folds: FOLDED }, { lines: DOC, folds: [] }), NOTHING);
+});
+
+test('вид задач: первый подпункт с курсором в нём сворачивает остальные', () => {
+  const after = [...DOC, '\t- '];
+  const folds = FOLDED.filter(f => f.from !== at(DOC, 'альфа'));
+  const r = plan({ lines: DOC, folds }, { lines: after, folds }, { caret: after.length - 1 });
+  assert.deepEqual(r, { fold: [span(DOC, 'альфа', 'а1.1')], unfold: [] });
+});
+
+test('вид задач: набор в названии открытой задачи не сворачивает другие открытые', () => {
+  const after = DOC.map(l => l.replace('бета', 'бетаx'));
+  assert.deepEqual(plan({ lines: DOC, folds: [] }, { lines: after, folds: [] }), NOTHING);
+  const replaced = DOC.map(l => l.replace('бета', 'совсем другое название'));
+  assert.deepEqual(plan({ lines: DOC, folds: [] }, { lines: replaced, folds: [] }), NOTHING);
+});
+
+test('вид задач: перенесённый или вставленный блок не считается развёрнутым пользователем', () => {
+  const after = [...DOC, '- [ ] эпсилон', '\t- э1'];
+  const folds = FOLDED.filter(f => f.from !== at(DOC, 'альфа'));
+  assert.deepEqual(plan({ lines: DOC, folds }, { lines: after, folds }), NOTHING);
+});
+
+test('вид задач: закрытие сворачивает подпункты, если курсор не в них', () => {
+  const after = DOC.map(l => l.replace('- [ ] бета', '- [x] бета ✅ 2027-01-02'));
+  const folds = FOLDED.filter(f => f.from !== at(DOC, 'бета'));
+  const states = [{ lines: DOC, folds }, { lines: after, folds }];
+  assert.deepEqual(plan(...states, { caret: at(DOC, 'бета') }).fold, [span(DOC, 'бета', 'б1')]);
+  assert.deepEqual(plan(...states, { caret: at(DOC, 'б1') }), NOTHING);
 });

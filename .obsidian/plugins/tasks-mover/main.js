@@ -3,15 +3,16 @@
 const {
   Plugin, Notice, Menu, MarkdownView, moment,
   SuggestModal, Keymap, prepareFuzzySearch, renderResults,
-  PluginSettingTab, Setting, requestUrl, editorLivePreviewField, Platform,
+  PluginSettingTab, Setting, requestUrl, editorLivePreviewField, editorInfoField, Platform,
 } = require('obsidian');
 
 // CodeMirror's fold effect — Obsidian provides @codemirror/* to plugins as
 // externals. Guarded so a missing module degrades gracefully instead of
 // breaking the whole plugin load.
 let foldEffect = null;
+let unfoldEffect = null;
 let foldedRanges = null;
-try { ({ foldEffect, foldedRanges } = require('@codemirror/language')); } catch (e) { /* noop */ }
+try { ({ foldEffect, unfoldEffect, foldedRanges } = require('@codemirror/language')); } catch (e) { /* noop */ }
 let cmView = null;
 try { cmView = require('@codemirror/view'); } catch (e) { /* noop */ }
 let cmState = null;
@@ -24,6 +25,10 @@ const DEFAULT_SETTINGS = {
   projectCwd: '',
   // model for a Ctrl/Cmd «Сделать задачу» start; '' = Ctrl does nothing special
   altModel: 'sonnet',
+  // done tasks left on screen at the bottom of every chain; 0 = hide none
+  visibleDone: 5,
+  // unfolding a task folds the other ones
+  singleOpen: true,
 };
 
 const FILES = ['tasks.md', 'projects.md', 'tasks-future.md', 'tasks-snoozed.md', 'tasks-recurring.md', 'ideas.md'];
@@ -544,22 +549,6 @@ function foldDoneInWeek(editor) {
   return dispatchFolds(editor, doneBlocksInWeek(editor));
 }
 
-// Fold only the tasks that became completed (or gained children) since the
-// previous call for this editor — `seen` holds the done-task lines it saw last
-// time. A task the user unfolded by hand stays open until its line changes.
-// A block holding the caret is skipped, so typing a child under a done task
-// does not fold the line being edited.
-function foldNewlyDone(editor, seen) {
-  if (!editor.cm || !foldEffect) return;
-  const blocks = doneBlocksInWeek(editor);
-  const prev = seen.get(editor.cm);
-  seen.set(editor.cm, new Set(blocks.map(b => b.text)));
-  if (!prev) return; // no baseline yet: file-open has already folded everything
-
-  const head = editor.posToOffset(editor.getCursor());
-  dispatchFolds(editor, blocks.filter(b => !prev.has(b.text) && !(head > b.from && head <= b.to)));
-}
-
 // ---- fold all lists ---------------------------------------------------------
 
 // Visual indent width of a line's leading whitespace (tab = 4 columns).
@@ -604,6 +593,187 @@ function foldAllLists(editor) {
   }
   if (effects.length) cm.dispatch({ effects });
   return effects.length;
+}
+
+// ---- task views: which done tasks to hide, what to fold ----------------------
+
+// Fence-aware view of the lines: code[i] - the line is not markdown (fenced
+// block, frontmatter); indent[i] - the indent it counts with (a fenced block
+// counts with the indent of its opening line).
+function scanLines(lines) {
+  const code = new Array(lines.length).fill(false);
+  const indent = new Array(lines.length).fill(0);
+  const skip = frontmatterEnd(lines);
+  let fence = null, fenceIndent = 0;
+  for (let i = 0; i < lines.length; i++) {
+    if (i < skip) { code[i] = true; continue; }
+    if (fence) {
+      code[i] = true;
+      indent[i] = fenceIndent;
+      const close = lines[i].match(/^\s*(`{3,}|~{3,})\s*$/);
+      if (close && close[1][0] === fence[0] && close[1].length >= fence.length) fence = null;
+      continue;
+    }
+    indent[i] = indentWidth(lines[i]);
+    const open = lines[i].match(/^\s*(`{3,}(?=[^`]*$)|~{3,})/);
+    if (open) { fence = open[1]; fenceIndent = indent[i]; code[i] = true; }
+  }
+  return { code, indent };
+}
+
+// List items with children, plus every top-level task, in document order.
+// `end` is the last descendant line (`line` itself without children), `key` the
+// path of titles from the top level, numbered among equal ones.
+function listItems(lines) {
+  const { code, indent } = scanLines(lines);
+  const items = [];
+  const ancestors = [];
+  const seen = new Map();
+  for (let i = 0; i < lines.length; i++) {
+    if (code[i] || !LIST_RE.test(lines[i])) continue;
+    let end = i;
+    for (let j = i + 1; j < lines.length; j++) {
+      if (!lines[j].trim()) continue;
+      if (indent[j] <= indent[i]) break;
+      end = j;
+    }
+    const top = indent[i] === 0 && TASK_RE.test(lines[i]);
+    if (end === i && !top) continue;
+    while (ancestors.length && ancestors[ancestors.length - 1].end < i) ancestors.pop();
+    const parent = ancestors.length ? ancestors[ancestors.length - 1].key : '';
+    const name = projectTitle(lines[i].replace(LIST_RE, ''));
+    const path = `${parent}\n${name}`;
+    const nth = (seen.get(path) || 0) + 1;
+    seen.set(path, nth);
+    const item = {
+      key: nth > 1 ? `${path}\t#${nth}` : path,
+      name, parent, depth: ancestors.length, line: i, end, top,
+      done: /^[ \t]*(?:[-*+]|\d+[.)])[ \t]+\[x\]/i.test(lines[i]),
+    };
+    items.push(item);
+    ancestors.push(item);
+  }
+  return items;
+}
+
+// Done top-level tasks to hide: in every chain of them (blank lines do not break
+// it, anything else does) all but the `limit` lowest. [{ from, to, count }].
+function hiddenRuns(lines, limit) {
+  if (!(limit > 0)) return [];
+  const runs = [];
+  let chain = [];
+  const flush = () => {
+    const count = chain.length - limit;
+    if (count > 0) runs.push({ from: chain[0].line, to: chain[count - 1].end, count });
+    chain = [];
+  };
+  for (const item of listItems(lines)) {
+    if (!item.top) continue;
+    const prev = chain[chain.length - 1];
+    if (prev && lines.slice(prev.end + 1, item.line).some(l => l.trim())) flush();
+    if (item.done) chain.push(item);
+    else flush();
+  }
+  flush();
+  return runs;
+}
+
+function hiddenLabel(count, expanded) {
+  const unit = count % 10, tens = count % 100;
+  const word = unit === 1 && tens !== 11 ? 'закрытую'
+    : unit >= 2 && unit <= 4 && (tens < 12 || tens > 14) ? 'закрытые' : 'закрытых';
+  return `${expanded ? 'Скрыть' : 'Показать ещё'} ${count} ${word}`;
+}
+
+// Which item of `after` was which item of `before`, as a Map. Under the same
+// parent: an identical block, then the same title with a subitem in common, then
+// the same title, then a title that grew or shrank, then the same place among
+// the lines the change left alone.
+function pairItems(beforeLines, before, afterLines, after) {
+  const max = Math.min(beforeLines.length, afterLines.length);
+  let head = 0, tail = 0;
+  while (head < max && beforeLines[head] === afterLines[head]) head++;
+  while (tail < max - head
+    && beforeLines[beforeLines.length - 1 - tail] === afterLines[afterLines.length - 1 - tail]) tail++;
+  const oldLine = line => {
+    if (line < head) return line;
+    if (line >= afterLines.length - tail) return line - afterLines.length + beforeLines.length;
+    return beforeLines.length === afterLines.length ? line : -1;
+  };
+
+  const block = (lines, item) => lines.slice(item.line, item.end + 1).join('\n');
+  const subitems = (lines, item) => lines.slice(item.line + 1, item.end + 1).filter(l => l.trim());
+  const grew = (a, b) => !!a && !!b && (a.startsWith(b) || b.startsWith(a));
+  const passes = [
+    (a, b) => a.name === b.name && block(afterLines, a) === block(beforeLines, b),
+    (a, b) => a.name === b.name
+      && subitems(afterLines, a).some(l => subitems(beforeLines, b).includes(l)),
+    (a, b) => a.name === b.name,
+    (a, b) => grew(a.name, b.name),
+    (a, b) => oldLine(a.line) === b.line,
+  ];
+
+  const pairs = new Map();
+  const taken = new Set();
+  const newKey = new Map(); // key in `before` -> key in `after`
+  const depth = Math.max(0, ...after.map(i => i.depth));
+  for (let d = 0; d <= depth; d++) {
+    const now = after.filter(i => i.depth === d);
+    const old = before.filter(i => i.depth === d);
+    for (const same of passes) {
+      for (const a of now) {
+        if (pairs.has(a)) continue;
+        const b = old.find(o => !taken.has(o) && (d === 0 || newKey.get(o.parent) === a.parent) && same(a, o));
+        if (!b) continue;
+        pairs.set(a, b);
+        taken.add(b);
+        newKey.set(b.key, a.key);
+      }
+    }
+  }
+  return pairs;
+}
+
+// What to fold and unfold after the editor went from `before` to `after`
+// ({ lines, folds: [{ from, to }] }). `external` - the file was rewritten from
+// outside, `caret` - the caret line in `after`.
+function foldPlan(before, after, { external, caret, singleOpen }) {
+  const old = listItems(before.lines);
+  const now = listItems(after.lines);
+  const pairs = pairItems(before.lines, old, after.lines, now);
+  const wasFolded = new Set(before.folds.map(f => f.from));
+  const current = new Map(after.folds.map(f => [f.from, f.to]));
+  const planned = new Map(current);
+
+  for (const item of now) {
+    const prev = pairs.get(item);
+    const parent = item.end > item.line;
+    if (external && prev) {
+      if (!wasFolded.has(prev.line)) planned.delete(item.line);
+      else if (parent) planned.set(item.line, item.end);
+    }
+    if (!item.top || !parent) continue;
+    if (external && (!prev || prev.end === prev.line)) planned.set(item.line, item.end);
+    const closed = item.done && prev && !prev.done;
+    if (closed && (external || !(caret > item.line && caret <= item.end))) planned.set(item.line, item.end);
+  }
+
+  // one open task: exactly one of the tasks already there got opened
+  if (singleOpen && !external) {
+    const open = now.filter(i => i.top && i.end > i.line && !planned.has(i.line));
+    const opened = open.filter(i => {
+      const prev = pairs.get(i);
+      return prev && !(prev.end > prev.line && !wasFolded.has(prev.line));
+    });
+    if (opened.length === 1) {
+      for (const item of open) if (item !== opened[0]) planned.set(item.line, item.end);
+    }
+  }
+
+  const result = { fold: [], unfold: [] };
+  for (const [from, to] of current) if (planned.get(from) !== to) result.unfold.push({ from, to });
+  for (const [from, to] of planned) if (current.get(from) !== to) result.fold.push({ from, to });
+  return result;
 }
 
 // ---- recent-files switcher -------------------------------------------------
@@ -1064,6 +1234,290 @@ function sessionPostProcessor(plugin) {
   };
 }
 
+// ---- task views: the editor layer -------------------------------------------
+
+const TASK_VIEW_FILES = ['tasks.md', 'projects.md', 'tasks-future.md'];
+
+// editor state as foldPlan takes it: lines and { from, to } fold lines
+function viewSnapshot(state) {
+  const folds = [];
+  for (const it = foldedRanges(state).iter(); it.value; it.next()) {
+    folds.push({ from: state.doc.lineAt(it.from).number - 1, to: state.doc.lineAt(it.to).number - 1 });
+  }
+  return { lines: state.doc.toString().split('\n'), folds };
+}
+
+function planEffects(state, plan) {
+  const effects = [];
+  // a fold is removed by its exact offsets, take them from the state
+  const drop = new Set(plan.unfold.map(f => `${f.from}:${f.to}`));
+  for (const it = foldedRanges(state).iter(); it.value; it.next()) {
+    const key = `${state.doc.lineAt(it.from).number - 1}:${state.doc.lineAt(it.to).number - 1}`;
+    if (drop.has(key)) effects.push(unfoldEffect.of({ from: it.from, to: it.to }));
+  }
+  const eol = line => state.doc.line(line + 1).to;
+  for (const f of plan.fold) effects.push(foldEffect.of({ from: eol(f.from), to: eol(f.to) }));
+  return effects;
+}
+
+// In TASK_VIEW_FILES: hide old done tasks behind a «Показать ещё» row and keep
+// one task unfolded. Only the view: nothing here changes the text.
+function taskViewExtension(plugin) {
+  if (!cmView || !cmState || !foldEffect || !editorInfoField) return [];
+  const { EditorView, Decoration, WidgetType } = cmView;
+  const { EditorState, StateField, StateEffect, Annotation } = cmState;
+
+  const init = StateEffect.define();    // the file path; starts the view
+  const toggle = StateEffect.define();  // show or hide the done tasks
+  const refresh = StateEffect.define(); // a setting changed
+  const own = Annotation.define();      // our folds, not to be planned again
+
+  class ToggleWidget extends WidgetType {
+    constructor(count, expanded) {
+      super();
+      this.count = count;
+      this.expanded = expanded;
+    }
+
+    eq(other) { return other.count === this.count && other.expanded === this.expanded; }
+
+    toDOM(view) {
+      const el = document.createElement('div');
+      el.className = 'tasks-mover-done-toggle';
+      el.setAttribute('role', 'button');
+      el.textContent = hiddenLabel(this.count, this.expanded);
+      el.style.cssText = 'cursor: pointer; color: var(--text-muted); font-size: var(--font-ui-small)';
+      // keep the caret where it is
+      el.addEventListener('mousedown', evt => evt.preventDefault());
+      el.addEventListener('click', evt => {
+        evt.preventDefault();
+        view.dispatch({ effects: toggle.of(!this.expanded) });
+      });
+      return el;
+    }
+
+    ignoreEvent() { return true; }
+  }
+
+  const off = {
+    ready: false, path: '', expanded: false,
+    deco: Decoration.none, hidden: Decoration.none, atomic: Decoration.none,
+  };
+  const skipped = Decoration.mark({});
+  const fileOf = state => {
+    const info = state.field(editorInfoField, false);
+    return info && info.file ? info.file.path : '';
+  };
+
+  const build = (state, path, expanded) => {
+    const deco = [];
+    const hidden = [];
+    const atomic = [];
+    for (const run of hiddenRuns(state.doc.toString().split('\n'), plugin.settings.visibleDone)) {
+      const from = state.doc.line(run.from + 1).from;
+      const widget = new ToggleWidget(run.count, expanded);
+      if (expanded) {
+        deco.push(Decoration.widget({ widget, block: true, side: -1 }).range(from));
+      } else {
+        const range = Decoration.replace({ widget, block: true }).range(from, state.doc.line(run.to + 1).to);
+        deco.push(range);
+        hidden.push(range);
+        // one position wider: the arrows go from the line before to the line
+        // after, not to the block's ends (and into a fold inside it)
+        atomic.push(skipped.range(Math.max(0, range.from - 1), Math.min(state.doc.length, range.to + 1)));
+      }
+    }
+    return {
+      ready: true, path, expanded,
+      deco: Decoration.set(deco), hidden: Decoration.set(hidden), atomic: Decoration.set(atomic),
+    };
+  };
+
+  const touches = (ranges, from, to) => {
+    let found = false;
+    ranges.between(from, to, () => { found = true; });
+    return found;
+  };
+
+  // Did the transaction take the user into the hidden part? A selection there
+  // (search, link), an edit that moved the caret's line there (Tab, «move up»),
+  // or a scroll there: the in-file search only highlights and scrolls while its
+  // panel is open. The caret may be there already when a link opens the file.
+  const goesInside = (tr, hidden) => {
+    if (tr.isUserEvent('set')) return false;
+    // Position 0 never counts: every file opens there, and the arrows stop there
+    // when the block is at the top of the file.
+    if (tr.selection || tr.docChanged || tr.effects.some(e => e.is(init))) {
+      const head = tr.state.selection.main.head;
+      if (head > 0 && touches(hidden, head, head)) return true;
+    }
+    // a scrollIntoView effect (CodeMirror's ScrollTarget), not a restored scroll
+    return tr.effects.some(e => e.value && e.value.range && e.value.isSnapshot === false
+      && e.value.range.to > 0 && touches(hidden, e.value.range.from, e.value.range.to));
+  };
+
+  const field = StateField.define({
+    create: () => off,
+    update(value, tr) {
+      let { ready, path, expanded } = value;
+      let stale = tr.docChanged;
+      for (const e of tr.effects) {
+        if (e.is(init)) { ready = true; path = e.value; expanded = false; stale = true; }
+        else if (e.is(toggle)) { expanded = e.value; stale = true; }
+        else if (e.is(refresh)) stale = true;
+      }
+      // the pane has moved on to another file
+      if (!ready || fileOf(tr.state) !== path) return off;
+      const next = stale ? build(tr.state, path, expanded) : value;
+      return !next.expanded && goesInside(tr, next.hidden) ? build(tr.state, path, true) : next;
+    },
+    provide: f => [
+      EditorView.decorations.from(f, value => value.deco),
+      EditorView.atomicRanges.of(view => view.state.field(f).atomic),
+    ],
+  });
+
+  // Typing or deleting must not touch what is not on screen: show it instead.
+  // Commands and Outliner edit without a userEvent: they are stopped when the
+  // selection they work on reaches into the hidden part. A reload is never.
+  const guard = EditorState.transactionFilter.of(tr => {
+    if (!tr.docChanged || ['set', 'undo', 'redo'].some(e => tr.isUserEvent(e))) return tr;
+    const value = tr.startState.field(field, false);
+    if (!value || !value.ready) return tr;
+    const typed = ['input', 'delete', 'move'].some(e => tr.isUserEvent(e));
+    if (!typed && !tr.startState.selection.ranges.some(r => !r.empty && touches(value.hidden, r.from, r.to))) return tr;
+    let touched = false;
+    tr.changes.iterChangedRanges((from, to) => {
+      value.hidden.between(from, to, () => { touched = true; });
+    });
+    return touched ? { effects: toggle.of(true) } : tr;
+  });
+
+  // Outliner's own Backspace, Delete and ArrowLeft reach into the neighbour
+  // line: its edits carry no userEvent (the guard does not see them), its caret
+  // lands inside the block. The keys are handled here when next to it.
+  // Backward: before the text of the line under a hidden block; forward: at the
+  // end of the line over it. Returns the block's start, or -1.
+  const edge = (view, forward) => {
+    const value = view.state.field(field, false);
+    const { selection, doc } = view.state;
+    if (!value || !value.ready || selection.ranges.length > 1 || !selection.main.empty) return -1;
+    const { head } = selection.main;
+    const line = doc.lineAt(head);
+    const marker = line.text.match(LIST_RE);
+    const next = forward ? line.to + 1 : line.from - 1;
+    const atEdge = forward ? head === line.to : head <= line.from + (marker ? marker[0].length : 0);
+    let block = -1;
+    if (atEdge && next >= 0 && next <= doc.length) {
+      value.hidden.between(next, next, from => { block = from; });
+    }
+    return block;
+  };
+  const show = forward => view => {
+    if (edge(view, forward) === -1) return false;
+    view.dispatch({ effects: toggle.of(true) });
+    return true;
+  };
+  const jumpBack = view => {
+    const block = edge(view, false);
+    if (block === -1) return false;
+    // a block at the top of the file: nowhere to go, Outliner would step inside
+    if (block > 0) view.dispatch({ selection: { anchor: block - 1 }, scrollIntoView: true, userEvent: 'select' });
+    return true;
+  };
+  const upAtTop = view => {
+    const value = view.state.field(field, false);
+    if (!value || !value.ready) return false;
+    let end = -1;
+    value.hidden.between(0, 0, (from, to) => { end = to; });
+    const sel = view.state.selection.main;
+    // moveVertically: a wrapped line under the block still has rows to go up
+    return end !== -1 && sel.empty && view.moveVertically(sel, false).head <= end;
+  };
+  const keys = cmState.Prec.highest(cmView.keymap.of([
+    { key: 'Backspace', run: show(false) },
+    { key: 'Delete', run: show(true) },
+    { key: 'ArrowUp', run: upAtTop },
+    { key: 'ArrowLeft', run: jumpBack },
+    { win: 'Ctrl-ArrowLeft', linux: 'Ctrl-ArrowLeft', run: jumpBack },
+  ]));
+
+  // Folds are planned once per batch of synchronous transactions: a move, and
+  // Outliner's unfold - edit - fold again, are one change, not several.
+  const pending = new WeakMap(); // EditorView → { start, external, history }
+  const flush = view => {
+    const batch = pending.get(view);
+    pending.delete(view);
+    const value = view.state.field(field, false);
+    if (!batch || !value || !value.ready || batch.start.field(field, false)?.path !== value.path) return;
+    const caret = view.state.doc.lineAt(view.state.selection.main.head).number - 1;
+    const plan = foldPlan(viewSnapshot(batch.start), viewSnapshot(view.state), {
+      // undo and redo bring text back, not folds: keep them as for a reload
+      external: batch.external || batch.history,
+      caret,
+      singleOpen: plugin.settings.singleOpen,
+    });
+    // an undo puts the caret where the change was: do not fold over it
+    if (batch.history) plan.fold = plan.fold.filter(f => !(caret > f.from && caret <= f.to));
+    const effects = planEffects(view.state, plan);
+    if (effects.length) view.dispatch({ effects, annotations: own.of(true) });
+  };
+
+  const listener = EditorView.updateListener.of(update => {
+    const value = update.state.field(field, false);
+    if (!value || !value.ready) return;
+    if (update.transactions.some(tr => tr.annotation(own))) return;
+    if (!update.docChanged && foldedRanges(update.startState) === foldedRanges(update.state)) return;
+    let batch = pending.get(update.view);
+    if (!batch) {
+      batch = { start: update.startState, external: false, history: false };
+      pending.set(update.view, batch);
+      queueMicrotask(() => flush(update.view));
+    }
+    // Obsidian reloading a file changed on disk
+    if (update.transactions.some(tr => tr.isUserEvent('set'))) batch.external = true;
+    if (update.transactions.some(tr => tr.isUserEvent('undo') || tr.isUserEvent('redo'))) batch.history = true;
+  });
+
+  plugin.taskView = { field, init, refresh, own };
+  return [field, guard, keys, listener];
+}
+
+// Panes showing one of TASK_VIEW_FILES
+function taskViewPanes(plugin) {
+  return plugin.app.workspace.getLeavesOfType('markdown')
+    .map(leaf => leaf.view)
+    .filter(view => view.file && TASK_VIEW_FILES.includes(view.file.path) && view.editor && view.editor.cm);
+}
+
+// A file just opened in a pane: fold all its tasks and hide the old done ones.
+// A pane already set up is left as the user has it.
+function initTaskViews(plugin) {
+  const tv = plugin.taskView;
+  if (!tv) return;
+  for (const view of taskViewPanes(plugin)) {
+    const { cm } = view.editor;
+    const value = cm.state.field(tv.field, false);
+    if (!value || (value.ready && value.path === view.file.path)) continue;
+    const empty = { lines: [], folds: [] };
+    const plan = foldPlan(empty, viewSnapshot(cm.state), { external: true, caret: 0, singleOpen: false });
+    // a link has put the caret into a task's subitems: leave that one open
+    const caret = cm.state.doc.lineAt(cm.state.selection.main.head).number - 1;
+    plan.fold = plan.fold.filter(f => !(caret > f.from && caret <= f.to));
+    cm.dispatch({
+      effects: [...planEffects(cm.state, plan), tv.init.of(view.file.path)],
+      annotations: tv.own.of(true),
+    });
+  }
+}
+
+function refreshTaskViews(plugin) {
+  if (!plugin.taskView) return;
+  for (const view of taskViewPanes(plugin)) {
+    view.editor.cm.dispatch({ effects: plugin.taskView.refresh.of(null) });
+  }
+}
+
 class TasksMoverSettingTab extends PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);
@@ -1111,6 +1565,28 @@ class TasksMoverSettingTab extends PluginSettingTab {
         .setValue(this.plugin.settings.altModel)
         .onChange(async v => {
           this.plugin.settings.altModel = v.trim();
+          await this.plugin.saveData(this.plugin.settings);
+        }));
+    new Setting(containerEl)
+      .setName('Done tasks on screen')
+      .setDesc('In tasks.md, projects.md and tasks-future.md, how many of the lowest done tasks in a row stay visible; the rest hide behind «Показать ещё». 0: hide none.')
+      .addText(t => t
+        .setPlaceholder(String(DEFAULT_SETTINGS.visibleDone))
+        .setValue(String(this.plugin.settings.visibleDone))
+        .onChange(async v => {
+          const n = v.trim() === '' ? DEFAULT_SETTINGS.visibleDone : Number(v);
+          if (!Number.isInteger(n) || n < 0) return;
+          this.plugin.settings.visibleDone = n;
+          await this.plugin.saveData(this.plugin.settings);
+          refreshTaskViews(this.plugin);
+        }));
+    new Setting(containerEl)
+      .setName('One task unfolded')
+      .setDesc('Unfolding a task (or giving it its first subitem) folds the other ones. «Unfold all» keeps them all open.')
+      .addToggle(t => t
+        .setValue(this.plugin.settings.singleOpen)
+        .onChange(async v => {
+          this.plugin.settings.singleOpen = v;
           await this.plugin.saveData(this.plugin.settings);
         }));
   }
@@ -1264,48 +1740,13 @@ module.exports = class TasksMoverPlugin extends Plugin {
       },
     });
 
-    // Auto-fold completed tasks whenever tasks.md is opened.
-    this.registerEvent(this.app.workspace.on('file-open', file => {
-      if (!file || file.name !== 'tasks.md') return;
-      // defer so the editor is mounted and Obsidian's own fold-restore has run
-      window.setTimeout(() => {
-        const view = this.app.workspace.getActiveViewOfType(MarkdownView);
-        if (!view || view.file !== file || !view.editor) return;
-        foldDoneInWeek(view.editor);
-        foldNewlyDone(view.editor, this.seenDone); // baseline for later changes
-      }, 100);
-    }));
-
-    // Auto-fold a task the moment it is completed: by a checkbox click or edit
-    // in this editor (`editor-change`), or by an agent rewriting tasks.md on
-    // disk (`modify` — Obsidian then reloads the open editor). Debounced per
-    // editor, so a burst of edits is one pass over the final text.
-    this.seenDone = new WeakMap();   // EditorView → Set of done-task lines
-    const timers = new WeakMap();    // EditorView → pending timeout id
-    const schedule = editor => {
-      const cm = editor && editor.cm;
-      if (!cm) return;
-      window.clearTimeout(timers.get(cm));
-      timers.set(cm, window.setTimeout(() => foldNewlyDone(editor, this.seenDone), 400));
-    };
-    this.registerEvent(this.app.workspace.on('editor-change', (editor, info) => {
-      if (info && info.file && info.file.name === 'tasks.md') schedule(editor);
-    }));
-    this.registerEvent(this.app.vault.on('modify', file => {
-      if (file.name !== 'tasks.md') return;
-      for (const leaf of this.app.workspace.getLeavesOfType('markdown')) {
-        if (leaf.view.file === file) schedule(leaf.view.editor);
-      }
-    }));
-    // tasks.md already open when the plugin loads: fold and take the baseline
-    this.app.workspace.onLayoutReady(() => {
-      for (const leaf of this.app.workspace.getLeavesOfType('markdown')) {
-        const view = leaf.view;
-        if (!view.file || view.file.name !== 'tasks.md' || !view.editor) continue;
-        foldDoneInWeek(view.editor);
-        foldNewlyDone(view.editor, this.seenDone);
-      }
-    });
+    // Task views: set up every pane as it opens one of the task files.
+    this.registerEditorExtension(taskViewExtension(this));
+    // deferred: the editor is mounted and Obsidian has restored its folds
+    const setUp = () => window.setTimeout(() => initTaskViews(this), 100);
+    this.registerEvent(this.app.workspace.on('file-open', setUp));
+    this.registerEvent(this.app.workspace.on('layout-change', setUp));
+    this.app.workspace.onLayoutReady(setUp);
 
     this.addCommand({
       id: 'split-task-tail-to-child',
@@ -1433,4 +1874,8 @@ module.exports.shiftFoldsForInsertedLine = shiftFoldsForInsertedLine;
 module.exports.projectTitle = projectTitle;
 module.exports.findInsert = findInsert;
 module.exports.tasksPositions = tasksPositions;
+module.exports.listItems = listItems;
+module.exports.hiddenRuns = hiddenRuns;
+module.exports.hiddenLabel = hiddenLabel;
+module.exports.foldPlan = foldPlan;
 module.exports.addMoveItems = addMoveItems;
